@@ -1,97 +1,174 @@
 # VisionFlow Studio
 
-独立的工业视觉流程平台项目，技术栈为 **WPF + .NET Framework 4.8 + x64**，统一接入 VisionMaster 4.4、VisionPro 7.3 与 HALCON 18.11。
+VisionFlow Studio 是一个面向工业检测项目的桌面流程平台，基于 **WPF + .NET Framework 4.8 + x64**，统一管理项目、工站、型号、相机、光源、视觉算法、深度学习、脚本、工业通信和生产运行界面。
 
-## 为什么采用 WPF
+项目可接入 VisionMaster 4.4、VisionPro 7.3、HALCON 18.11、Basler/Hikrobot/Dahua 工业相机、Controller SDK 光源控制器，以及 TCP/IP 和常用 PLC 协议。
 
-- WPF 使用设备无关单位、Grid 与可伸缩布局，多 DPI 和窗口缩放时不容易出现 WinForms 的控件错位。
-- VisionMaster 4.4 官方 C# 示例基于 .NET Framework，进程内接入兼容性高。
-- VisionMaster/VisionPro 的 WinForms 控件后续仍可通过 `WindowsFormsHost` 嵌入。
-- 流程卡片、时间线、主题与后续节点画布更适合用 WPF 实现。
+## 主要能力
 
-## 当前功能
+### 项目与流程
 
-- 文件、项目、流程、运行、工具和帮助主菜单。
-- 流程 JSON 新建、打开、保存和另存为。
-- 节点添加、复制、删除、上移、下移、启用和禁用。
-- 节点名称、类型、类别、平台、超时、错误策略和参数表编辑。
-- 全部运行、单步运行、从当前节点运行和停止。
-- Delay、SetValue、LimitJudge、Log 与 VisionMasterProcedure 通用节点。
-- VisionPro ToolBlock 节点：加载 VPP、设置图像输入、运行并读取 OK 输出。
-- HALCON Procedure 节点：加载 HDVP、设置 iconic/control 输入并读取结果。
-- 五类 YOLO11 节点：目标检测、实例分割、图像分类、关键点和旋转框 OBB。节点加载匹配任务的 ONNX 模型，接收相机帧、单张图像或文件夹图像序列，并输出任务化结果、统一画面叠加、实际图像路径、OK/NG 和推理耗时。
-- YOLO 工业运行参数：置信度、IoU、输入尺寸、最大检测数、类别过滤、框尺寸/面积过滤、类别无关 NMS、关键点阈值、分类 Top-K/OK 类别和 NG 条件。
-- 内置 WPF 数据集标注工具：按任务切换矩形、多边形、整图类别、对象框+关键点及四点旋转框；支持撤销/重做、负样本、Labelme JSON 保存，并导出五种 Ultralytics YOLO 数据集结构。
-- 独立进程的 VisionFlow 模型训练中心：可选择五种 YOLO11 任务及对应基础模型，检查环境、训练、最终验证、ONNX导出和 `.vfmodel` 任务模型包生成；从节点打开时会自动带入任务，完成后回填 ONNX。
-- 元数据驱动的节点目录与选择窗口；节点默认参数由定义生成，不再由界面写死。
-- Basler pylon 6、海康 MVS、大华 MVSDK 相机枚举、连接和单帧采集。
-- 型号、工位、相机配置的新增、删除、编辑及项目 JSON 持久化。
-- 专业图像视窗：滚轮缩放、左键拖动、适应、1:1、实时坐标与灰度。
-- 选中图像/相机节点时联动显示其输入或最近采集图像。
-- 工具菜单包含相机管理、平台状态和运行数据目录；帮助菜单包含快速入门。
-- 响应式三栏工程界面，所有主要区域支持 GridSplitter 调整。
-- 检测 VisionMaster 4.4 SDK 安装状态。
-- 加载 `.sol` 并读取其中的流程列表。
-- 选择流程并运行。
-- 可选 BMP/PNG/JPG/TIFF 图像输入，并转为 VisionMaster `ImageBaseData`。
-- 校验流程是否发布指定 IMAGE 动态输入。
-- 读取指定整型 OK 输出；留空时使用 `VmProcedure.IsRunOK`。
-- 返回统一的 OK / NG / Error、VM 原生耗时和错误码。
-- 结果写入统一 `VisionContext`，便于后续流程节点复用。
+- 使用带密码认证加密的 `.vfsproj` 保存项目、工站、型号、相机、光源、通信、流程及生产界面配置。
+- 一个工站/型号组合可包含多个独立流程，每个流程拥有自己的节点序列、触发条件和图像画面。
+- 支持节点新增、复制、跨流程粘贴、删除与撤回、排序、启用/禁用、超时和错误策略。
+- 支持工站、型号和流程的重命名；支持工站及流程深复制，并同步内部引用。
+- 支持单次、连续、通讯触发、单步和从当前节点运行。
+
+### 视觉平台与脚本
+
+- VisionMaster：加载 `.sol`、选择流程、传入动态图像并读取公开输出。
+- VisionPro：加载 `.vpp` CogToolBlock、设置图像输入、运行并读取基础类型输出。
+- HALCON：运行 `.hdvp` 外部过程，支持 iconic/control 输入输出、内置脚本编辑以及同目录资源解析。
+- VisionMaster 与 VisionPro 作为可选平台模块加载；未安装某个平台时，其余主程序能力仍可独立初始化。
+- C# 高级脚本支持完整类、节点输入输出、外部 DLL、`using`、编译诊断、自动完成和参数提示。
+
+### YOLO 深度学习
+
+- 提供 Detection、Segment、Classification、Pose、OBB 五类 YOLO11 节点。
+- 使用 x64 ONNX Runtime 推理，支持上游图像、单张文件和文件夹序列输入。
+- 支持置信度、IoU、输入尺寸、最大检测数、类别过滤、NMS、框尺寸/面积、关键点、Top-K 和 OK/NG 规则。
+- 输出任务化结果、检测数量、最高分、OK/NG、推理耗时、实际图像路径及统一图形叠加。
+- 内置 WPF 数据集标注工具，可导出五种 Ultralytics YOLO 数据集结构。
+- 独立模型训练中心负责环境检查、训练、最终验证、ONNX 导出和 `.vfmodel` 任务模型包生成。
+
+生产检测电脑只需部署 ONNX Runtime，不需要 Python；使用训练中心的电脑需要 Python/Conda、Ultralytics、PyTorch、OpenCV 和 ONNX 导出依赖。
+
+### 相机与光源
+
+- 支持 Basler pylon 6、Hikrobot MVS 和 Dahua MVSDK 的设备发现、连接和采集。
+- 支持曝光、增益、触发模式、触发源、像素格式、帧率和 UserSet。
+- 相机按工站绑定，运行时校验设备身份，避免多工站流程误用同一设备。
+- 支持 Ethernet/Serial 光源控制器、多通道亮度与开关测试。
+- CameraGrabNode 可自动完成“设置亮度 → 点亮 → 等待稳定 → 采图 → 安全关灯”。
+- LightControlNode 可在流程中独立控制多路光源。
+
+光源 SDK 的配置和部署见 [光源控制器 SDK 集成说明](docs/光源控制器SDK集成与配置.md)。
+
+### 工业通信与工程切换
+
+- 支持 TCP/IP Client、TCP/IP Server、Siemens S7Net、Mitsubishi MC ASCII、Modbus TCP/RTU、Omron FINS TCP 和 Allen-Bradley EtherNet/IP。
+- TCP 支持结束符帧和 1/2/4/8 字节长度头，处理拆包、粘包、UTF-8 文本和 JSON。
+- 支持 JSONPath 字段提取、固定值/动态值结果组装、自动应答和请求连接定向回包。
+- 多个流程可共享同一个 TCP Server，并根据报文内容选择唯一命中的流程。
+- 支持断线重连后的安全结果回传；多个候选连接时拒绝误投。
+- `SetMode` 可按全局工程模式映射加载完整项目，同时保留 TCP 传输和全局通信定义。
+- `QueryStatus` 返回 Ready、Busy、Message、ProjectName 和当前 RecipeMode。
+
+工程模式映射示例见 [ProjectModeCatalog.example.json](VisionPrograms/ProjectModeCatalog.example.json)。映射文件不保存项目密码；无人值守切换使用系统设置中由 Windows 当前用户保护的密码。
+
+### 图像与生产运行界面
+
+- 每个流程维护独立图像文档，支持多画面、单画面和弹出窗口。
+- 图像控件支持滚轮缩放、左键平移、适应窗口、1:1、坐标及像素值查看。
+- VisionMaster、VisionPro、HALCON 和 YOLO 结果可统一显示文本、检测框、轮廓、关键点和旋转框。
+- 运行界面设计器支持多页面、拖动、缩放、层级、锁定、预览和项目内持久化。
+- 可配置图像、状态、数值、按钮、表格、日志、趋势、柱状图、仪表、统计、报警及操作员输入控件。
+- 生产界面支持 F11 全屏、CPU/内存监控、生产统计和运行状态按钮。
+- 可启用操作员、工程师和管理员三级权限；生产参数默认只读，授权后才能解锁或返回编辑器。
+
+### 桌面体验
+
+- WPF 三栏工作区，主要区域支持拖动调整。
+- 工业风格确认窗口、统一应用图标、独立“关于”窗口和中英文即时切换。
+- 完整用户手册同时提供 HTML 和 CHM；主窗口按 F1 可直接打开。
+- 主窗口快捷键：
+
+| 快捷键 | 功能 |
+| --- | --- |
+| `Ctrl+N` / `Ctrl+O` / `Ctrl+S` | 新建、打开、保存项目 |
+| `Ctrl+Shift+N` / `Ctrl+Shift+O` / `Ctrl+Shift+S` | 新建、打开、保存流程 |
+| `Ctrl+Z` | 撤回最近一次节点删除 |
+| `F5` | 进入生产运行界面 |
+| `F1` | 打开用户手册 |
 
 ## 项目结构
 
 ```text
 src/
-├─ VisionFlowStudio.Core/          # 平台无关模型与接口
-├─ VisionFlowStudio.VisionMaster/  # VisionMaster 4.4 进程内适配器
-├─ VisionFlowStudio.VisionPro/     # Cognex VisionPro ToolBlock 适配器
-├─ VisionFlowStudio.Halcon/        # HALCON HDevEngine 适配器
-├─ VisionFlowStudio.DeepLearning/  # ONNX Runtime、YOLO预处理/后处理与数据集格式
-├─ VisionFlowStudio.Trainer/       # 独立YOLO11训练、验证、ONNX导出与模型打包程序
-├─ VisionFlowStudio.Cameras/       # Basler/Hikrobot/Dahua 相机适配器
-└─ VisionFlowStudio.App/           # WPF 主程序
+├─ VisionFlowStudio.Core/           # 平台无关模型、流程及运行界面定义
+├─ VisionFlowStudio.App/            # WPF 主程序、编辑器和生产界面
+├─ VisionFlowStudio.Cameras/        # Basler/Hikrobot/Dahua 相机适配器
+├─ VisionFlowStudio.Lighting/       # 光源控制器与采图联动
+├─ VisionFlowStudio.Communications/ # TCP/IP 与 PLC 通信
+├─ VisionFlowStudio.VisionMaster/   # VisionMaster 4.4 适配器和调试窗口
+├─ VisionFlowStudio.VisionPro/      # Cognex VisionPro 适配器和调试窗口
+├─ VisionFlowStudio.Halcon/         # HALCON HDevEngine 适配器
+├─ VisionFlowStudio.DeepLearning/   # ONNX Runtime、YOLO 后处理和数据集格式
+├─ VisionFlowStudio.Scripting/      # C# 高级脚本运行与编辑支持
+├─ VisionFlowStudio.Licensing/      # 本机授权校验
+└─ VisionFlowStudio.Trainer/        # 独立 YOLO11 训练与模型导出程序
+
+tests/VisionFlowStudio.SmokeTests/  # SDK、流程、通信和 UI 冒烟测试
+tools/VisionFlowStudio.LicenseTool/ # 内部许可证签发工具
+VisionPrograms/                     # 示例及现场视觉程序目录
 ```
 
-## 编译与运行
+## 构建要求
 
-环境要求：
+- Windows x64
+- Visual Studio 2022 与 .NET Framework 4.8 Developer Pack
+- NuGet 包还原能力
+- 需要构建对应适配器时安装相匹配的 VisionMaster、VisionPro 和 HALCON SDK
+- 需要光源功能时，从已授权的厂家 SDK 中提供 `ControllerDllCSharp.dll`、`CommonToolDll.dll`、`ControllerDll.dll` 和 `sControllerDll.dll`
 
-- Visual Studio 2022 或 .NET SDK
-- .NET Framework 4.8 Developer Pack
-- VisionMaster 4.4.0，默认安装在 `C:\Program Files\VisionMaster4.4.0`
-- x64 运行环境及对应 VisionMaster 授权
-- YOLO节点使用随程序部署的 x64 ONNX Runtime；运行时选择训练导出的 `.onnx` 模型，不要求目标机安装 Python/Conda
-- 使用模型训练中心的电脑需要Python/Conda、Ultralytics、PyTorch、OpenCV及ONNX导出依赖；生产检测电脑如果不训练模型，仍不需要Python环境
+厂家 DLL 不包含在公开仓库中。默认 Release x64 构建：
 
 ```powershell
-dotnet build VisionFlowStudio.sln -c Debug
-dotnet run --project src\VisionFlowStudio.App\VisionFlowStudio.App.csproj
+& "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe" `
+  VisionFlowStudio.sln /t:Build /p:Configuration=Release /p:Platform=x64 /m
 ```
 
-不启动 UI 的 SDK/Solution 自检：
+输出目录：
+
+```text
+src/VisionFlowStudio.App/bin/Release/net48/
+```
+
+## 快速开始
+
+1. 启动 `VisionFlowStudio.exe`，完成软件授权。
+2. 新建项目，在“项目 → 型号 / 工位 / 相机 / 光源 / 通信配置”中建立生产结构。
+3. 在工站和型号下新建流程，按执行顺序添加采图、视觉、判定、脚本和通信节点。
+4. 使用右侧属性区配置节点；数据源和输出优先从下拉列表选择。
+5. 先单步验证节点，再执行单次运行；确认稳定后启用连续或通讯触发。
+6. 使用“运行界面设计器”配置生产页面，按 F5 进入生产运行界面。
+7. 保存为加密 `.vfsproj`，并妥善保管项目密码及视觉程序文件。
+
+详细操作见 [用户手册](src/VisionFlowStudio.App/Help/manual.html)。
+
+## 冒烟测试
+
+构建后可以按模块运行测试程序：
 
 ```powershell
-dotnet run --project tests\VisionFlowStudio.SmokeTests -- VisionPrograms\2DInspection.sol
+tests\VisionFlowStudio.SmokeTests\bin\Release\net48\VisionFlowStudio.SmokeTests.exe --structure-editing
+tests\VisionFlowStudio.SmokeTests\bin\Release\net48\VisionFlowStudio.SmokeTests.exe --communication-only
+tests\VisionFlowStudio.SmokeTests\bin\Release\net48\VisionFlowStudio.SmokeTests.exe --mode-commands
+tests\VisionFlowStudio.SmokeTests\bin\Release\net48\VisionFlowStudio.SmokeTests.exe --lighting
+tests\VisionFlowStudio.SmokeTests\bin\Release\net48\VisionFlowStudio.SmokeTests.exe --deep-learning-smoke
+tests\VisionFlowStudio.SmokeTests\bin\Release\net48\VisionFlowStudio.SmokeTests.exe --runtime-ui
+tests\VisionFlowStudio.SmokeTests\bin\Release\net48\VisionFlowStudio.SmokeTests.exe --localization
 ```
 
-## Whole-project mode switching
+涉及真实相机、SOL、VPP、HDVP 或 ONNX 的测试需要相应硬件、授权和测试文件。
 
-For large model sets, keep one encrypted `.vfsproj` and its vision assets in each subfolder of `VisionPrograms`. Configure the global mapping from **Project → Project Mode Mapping**. The runtime file `VisionPrograms/ProjectModeCatalog.json` maps the external `RecipeMode` number to a complete project such as `Mode_002/Model_002.vfsproj`.
+## 帮助文档
 
-`SetMode` validates and loads the target project while preserving the live TCP transport and global communication definitions. `QueryStatus` reports `ProjectName` and the current `RecipeMode`. Passwords are never stored in the catalog; unattended switching uses the Windows-protected project password configured in System Settings.
+HTML 源文件位于 `src/VisionFlowStudio.App/Help/`。安装 Microsoft HTML Help Workshop 后可重新生成 CHM：
 
-首次测试：
+```powershell
+& src\VisionFlowStudio.App\Help\BuildHelp.ps1
+```
 
-1. 选择一个 `.sol` 文件并点击“加载 Solution”。
-2. 选择 Solution 内的流程。
-3. 如流程需要外部图像，选择测试图像并填写已发布的动态输入名。
-4. 填写整型 OK 输出名，例如 `IsOK`；如果流程没有该输出，可以留空。
-5. 点击“运行流程”，查看统一结果、耗时和 VM 错误码。
+生成的 `VisionFlowStudio.chm` 会在构建时复制到程序的 `Help` 目录，主窗口可通过“帮助 → 用户手册”或 F1 打开。
 
-## 下一步
+## 公开仓库注意事项
 
-1. 加入 VisionMaster 原生流程编辑控件 `VmMainViewConfigControl`。
-2. 将 VisionMaster 调用封装成正式 `IFlowNode`。
-3. 完成项目/型号/工位 JSON 配置。
-4. 接入海康相机、PLC 与生产运行界面。
+- 不要提交许可证私钥、`license-admin/`、`.vfslic`、本机激活数据、日志、缓存和构建输出。
+- VisionMaster、VisionPro、HALCON、相机及光源厂家 SDK/运行库遵循各自许可证，不由本仓库许可证授权再分发。
+- 提交 `VisionPrograms` 下的 `.sol`、`.vpp`、`.hdvp`、模型和加密项目之前，确认它们是允许公开的样例，不包含客户工艺或现场参数。
+- 光源厂家 DLL 已由 `.gitignore` 排除；克隆后需从获得授权的 SDK 中补齐。
+
+## License
+
+本仓库源码使用 [GNU General Public License v3.0](LICENSE)。第三方商业 SDK、模型和运行库不包含在该许可授权范围内。
