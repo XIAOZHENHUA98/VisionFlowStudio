@@ -10,10 +10,12 @@ namespace VisionFlowStudio.Cameras
     {
         private const string RuntimeDirectory = @"C:\Program Files\Basler\pylon 6\Runtime\x64";
         private Camera _camera;
+        private CameraDeviceInfo _connectedDevice;
         private CameraSettings _settings = new CameraSettings();
         public BaslerCameraProvider() { var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty; if (path.IndexOf(RuntimeDirectory, StringComparison.OrdinalIgnoreCase) < 0) Environment.SetEnvironmentVariable("PATH", RuntimeDirectory + ";" + path); }
         public string Vendor { get { return "Basler"; } }
         public bool IsConnected { get { return _camera != null && _camera.IsOpen; } }
+        public CameraDeviceInfo ConnectedDevice { get { return CloneDevice(_connectedDevice); } }
 
         public IReadOnlyList<CameraDeviceInfo> Enumerate()
         {
@@ -34,6 +36,7 @@ namespace VisionFlowStudio.Cameras
             _camera = new Camera(info);
             _camera.CameraOpened += Configuration.AcquireSingleFrame;
             _camera.Open();
+            _connectedDevice = new CameraDeviceInfo { Vendor = Vendor, DeviceId = info[CameraInfoKey.SerialNumber], SerialNumber = info[CameraInfoKey.SerialNumber], DisplayName = info[CameraInfoKey.FriendlyName] };
         }
 
         public CameraSettings GetSettings()
@@ -78,6 +81,7 @@ namespace VisionFlowStudio.Cameras
                 return new CameraFrameData { Width = result.Width, Height = result.Height, Stride = result.Width * 3, BgrPixels = pixels, Timestamp = DateTime.Now };
             }
         }
+        private static CameraDeviceInfo CloneDevice(CameraDeviceInfo value) { return value == null ? null : new CameraDeviceInfo { Vendor = value.Vendor, DeviceId = value.DeviceId, DisplayName = value.DisplayName, SerialNumber = value.SerialNumber, IpAddress = value.IpAddress }; }
         private void EnsureConnected() { if (!IsConnected) throw new InvalidOperationException("Basler 相机未连接"); }
         private static string NormalizeUserSet(string value) { return string.IsNullOrWhiteSpace(value) ? "UserSet1" : value; }
         private void SetFloat(string name, double value) { var parameter = _camera.Parameters[name] as IFloatParameter; if (parameter != null && parameter.IsWritable) parameter.SetValue(value); }
@@ -93,7 +97,7 @@ namespace VisionFlowStudio.Cameras
             if (_camera == null) return;
             if (_camera.StreamGrabber.IsGrabbing) _camera.StreamGrabber.Stop();
             if (_camera.IsOpen) _camera.Close();
-            _camera.Dispose(); _camera = null;
+            _camera.Dispose(); _camera = null; _connectedDevice = null;
         }
         public void Dispose() { Disconnect(); }
     }

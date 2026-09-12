@@ -19,6 +19,10 @@
 - Delay、SetValue、LimitJudge、Log 与 VisionMasterProcedure 通用节点。
 - VisionPro ToolBlock 节点：加载 VPP、设置图像输入、运行并读取 OK 输出。
 - HALCON Procedure 节点：加载 HDVP、设置 iconic/control 输入并读取结果。
+- 五类 YOLO11 节点：目标检测、实例分割、图像分类、关键点和旋转框 OBB。节点加载匹配任务的 ONNX 模型，接收相机帧、单张图像或文件夹图像序列，并输出任务化结果、统一画面叠加、实际图像路径、OK/NG 和推理耗时。
+- YOLO 工业运行参数：置信度、IoU、输入尺寸、最大检测数、类别过滤、框尺寸/面积过滤、类别无关 NMS、关键点阈值、分类 Top-K/OK 类别和 NG 条件。
+- 内置 WPF 数据集标注工具：按任务切换矩形、多边形、整图类别、对象框+关键点及四点旋转框；支持撤销/重做、负样本、Labelme JSON 保存，并导出五种 Ultralytics YOLO 数据集结构。
+- 独立进程的 VisionFlow 模型训练中心：可选择五种 YOLO11 任务及对应基础模型，检查环境、训练、最终验证、ONNX导出和 `.vfmodel` 任务模型包生成；从节点打开时会自动带入任务，完成后回填 ONNX。
 - 元数据驱动的节点目录与选择窗口；节点默认参数由定义生成，不再由界面写死。
 - Basler pylon 6、海康 MVS、大华 MVSDK 相机枚举、连接和单帧采集。
 - 型号、工位、相机配置的新增、删除、编辑及项目 JSON 持久化。
@@ -43,6 +47,8 @@ src/
 ├─ VisionFlowStudio.VisionMaster/  # VisionMaster 4.4 进程内适配器
 ├─ VisionFlowStudio.VisionPro/     # Cognex VisionPro ToolBlock 适配器
 ├─ VisionFlowStudio.Halcon/        # HALCON HDevEngine 适配器
+├─ VisionFlowStudio.DeepLearning/  # ONNX Runtime、YOLO预处理/后处理与数据集格式
+├─ VisionFlowStudio.Trainer/       # 独立YOLO11训练、验证、ONNX导出与模型打包程序
 ├─ VisionFlowStudio.Cameras/       # Basler/Hikrobot/Dahua 相机适配器
 └─ VisionFlowStudio.App/           # WPF 主程序
 ```
@@ -55,6 +61,8 @@ src/
 - .NET Framework 4.8 Developer Pack
 - VisionMaster 4.4.0，默认安装在 `C:\Program Files\VisionMaster4.4.0`
 - x64 运行环境及对应 VisionMaster 授权
+- YOLO节点使用随程序部署的 x64 ONNX Runtime；运行时选择训练导出的 `.onnx` 模型，不要求目标机安装 Python/Conda
+- 使用模型训练中心的电脑需要Python/Conda、Ultralytics、PyTorch、OpenCV及ONNX导出依赖；生产检测电脑如果不训练模型，仍不需要Python环境
 
 ```powershell
 dotnet build VisionFlowStudio.sln -c Debug
@@ -66,6 +74,12 @@ dotnet run --project src\VisionFlowStudio.App\VisionFlowStudio.App.csproj
 ```powershell
 dotnet run --project tests\VisionFlowStudio.SmokeTests -- VisionPrograms\2DInspection.sol
 ```
+
+## Whole-project mode switching
+
+For large model sets, keep one encrypted `.vfsproj` and its vision assets in each subfolder of `VisionPrograms`. Configure the global mapping from **Project → Project Mode Mapping**. The runtime file `VisionPrograms/ProjectModeCatalog.json` maps the external `RecipeMode` number to a complete project such as `Mode_002/Model_002.vfsproj`.
+
+`SetMode` validates and loads the target project while preserving the live TCP transport and global communication definitions. `QueryStatus` reports `ProjectName` and the current `RecipeMode`. Passwords are never stored in the catalog; unattended switching uses the Windows-protected project password configured in System Settings.
 
 首次测试：
 

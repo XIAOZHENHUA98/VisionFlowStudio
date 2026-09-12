@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO.Ports;
@@ -12,6 +12,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using VisionFlowStudio.Core;
 using VisionFlowStudio.Communications;
 
@@ -21,11 +22,12 @@ namespace VisionFlowStudio.App
     {
         public ProjectManagementWindow(MainViewModel vm)
         {
-            Title = "型号 / 工位 / 相机 / 通信配置管理"; Width = 980; Height = 650; MinWidth = 760; MinHeight = 480; WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Title = "型号 / 工位 / 相机 / 光源 / 通信配置管理"; Width = 1180; Height = 680; MinWidth = 900; MinHeight = 500; WindowStartupLocation = WindowStartupLocation.CenterOwner;
             var tabs = new TabControl { Margin = new Thickness(10) };
             tabs.Items.Add(CreateRecipeTab(vm));
             tabs.Items.Add(CreateStationTab(vm));
             tabs.Items.Add(CreateCameraTab(vm));
+            tabs.Items.Add(CreateLightControllerTab(vm));
             tabs.Items.Add(CreateTab("通信配置", vm.Communications, vm.AddCommunication, vm.RemoveCommunication));
             var root = new DockPanel(); var close = new Button { Content = "完成", Width = 90, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(10), IsDefault = true };
             close.Click += delegate { vm.CommitProjectStructure(); Close(); }; Closed += delegate { vm.CommitProjectStructure(); };
@@ -56,8 +58,26 @@ namespace VisionFlowStudio.App
             grid.Columns.Add(new DataGridTextColumn { Header = "所属工站", Binding = new System.Windows.Data.Binding("StationName"), Width = 140 });
             grid.Columns.Add(new DataGridComboBoxColumn { Header = "厂商", ItemsSource = new[] { "Hikrobot", "Basler", "Dahua" }, SelectedItemBinding = new System.Windows.Data.Binding("Vendor"), Width = 110 });
             grid.Columns.Add(new DataGridTextColumn { Header = "设备ID/序列号", Binding = new System.Windows.Data.Binding("DeviceId"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+            grid.Columns.Add(new DataGridTextColumn { Header = "光源控制器", Binding = new System.Windows.Data.Binding("LightControllerName"), Width = 105 });
+            grid.Columns.Add(new DataGridTextColumn { Header = "通道=亮度", Binding = new System.Windows.Data.Binding("LightChannels"), Width = 125 });
+            grid.Columns.Add(new DataGridTextColumn { Header = "亮灯等待ms", Binding = new System.Windows.Data.Binding("LightWarmupMs"), Width = 90 });
+            grid.Columns.Add(new DataGridCheckBoxColumn { Header = "采图后关灯", Binding = new System.Windows.Data.Binding("TurnLightOffAfterGrab"), Width = 85 });
             grid.Columns.Add(new DataGridCheckBoxColumn { Header = "启用", Binding = new System.Windows.Data.Binding("Enabled"), Width = 70 });
             return CreatePanelTab("相机配置", grid, vm.AddCameraForActiveStation, vm.RemoveCamera);
+        }
+
+        private static TabItem CreateLightControllerTab(MainViewModel vm)
+        {
+            var grid = CreateBaseGrid(vm.LightControllers);
+            grid.Columns.Add(new DataGridTextColumn { Header = "名称", Binding = new System.Windows.Data.Binding("Name"), Width = 110 });
+            grid.Columns.Add(new DataGridTextColumn { Header = "所属工站", Binding = new System.Windows.Data.Binding("StationName"), Width = 120 });
+            grid.Columns.Add(new DataGridComboBoxColumn { Header = "连接方式", ItemsSource = new[] { "Ethernet", "Serial" }, SelectedItemBinding = new System.Windows.Data.Binding("ConnectionMode"), Width = 100 });
+            grid.Columns.Add(new DataGridTextColumn { Header = "IP地址", Binding = new System.Windows.Data.Binding("Host"), Width = 140 });
+            grid.Columns.Add(new DataGridTextColumn { Header = "超时(s)", Binding = new System.Windows.Data.Binding("ConnectTimeoutSeconds"), Width = 70 });
+            grid.Columns.Add(new DataGridTextColumn { Header = "串口号", Binding = new System.Windows.Data.Binding("SerialPortNumber"), Width = 70 });
+            grid.Columns.Add(new DataGridTextColumn { Header = "波特率", Binding = new System.Windows.Data.Binding("BaudRate"), Width = 90 });
+            grid.Columns.Add(new DataGridCheckBoxColumn { Header = "启用", Binding = new System.Windows.Data.Binding("Enabled"), Width = 60 });
+            return CreatePanelTab("光源控制器", grid, vm.AddLightControllerForActiveStation, vm.RemoveLightController);
         }
 
         private static DataGrid CreateBaseGrid<T>(ObservableCollection<T> source)
@@ -84,6 +104,107 @@ namespace VisionFlowStudio.App
             delete.Click += delegate { var item = grid.SelectedItem; if (item != null) removeItem((T)item); };
             buttons.Children.Add(add); buttons.Children.Add(delete); DockPanel.SetDock(buttons, Dock.Top);
             var panel = new DockPanel(); panel.Children.Add(buttons); panel.Children.Add(grid); return new TabItem { Header = title, Content = panel };
+        }
+    }
+
+    public sealed class ProjectModeManagerWindow : Window
+    {
+        private readonly MainViewModel _vm;
+        private readonly DataGrid _grid;
+        private readonly TextBlock _status;
+
+        public ProjectModeManagerWindow(MainViewModel vm)
+        {
+            _vm = vm ?? throw new ArgumentNullException("vm");
+            _vm.ReloadProjectModes();
+            Title = "工程模式映射";
+            Width = 900; Height = 560; MinWidth = 720; MinHeight = 420;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+
+            var root = new DockPanel { Margin = new Thickness(12) };
+            var note = new TextBlock
+            {
+                Text = "SetMode 的 RecipeMode 映射到完整 .vfsproj。每个工程必须位于 VisionPrograms 下的独立文件夹；映射文件不保存密码。",
+                TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, Margin = new Thickness(3, 0, 3, 10)
+            };
+            DockPanel.SetDock(note, Dock.Top); root.Children.Add(note);
+
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            var add = new Button { Content = "＋ 新增映射" };
+            var current = new Button { Content = "添加当前工程" };
+            var browse = new Button { Content = "选择工程..." };
+            var remove = new Button { Content = "删除" };
+            var reload = new Button { Content = "重新加载" };
+            var save = new Button { Content = "保存", IsDefault = true };
+            var close = new Button { Content = "关闭", IsCancel = true };
+            foreach (var button in new[] { add, current, browse, remove, reload, save, close })
+            {
+                button.Margin = new Thickness(0, 0, 8, 0); button.Padding = new Thickness(12, 5, 12, 5); buttons.Children.Add(button);
+            }
+            DockPanel.SetDock(buttons, Dock.Top); root.Children.Add(buttons);
+
+            _status = new TextBlock { Margin = new Thickness(3, 8, 3, 0), Foreground = Brushes.DimGray, Text = _vm.ProjectModeCatalogPath };
+            DockPanel.SetDock(_status, Dock.Bottom); root.Children.Add(_status);
+
+            _grid = new DataGrid { ItemsSource = _vm.ProjectModes, AutoGenerateColumns = false, CanUserAddRows = false, SelectionMode = DataGridSelectionMode.Single };
+            _grid.Columns.Add(new DataGridTextColumn { Header = "模式编号", Binding = new System.Windows.Data.Binding("ModeId"), Width = 100 });
+            _grid.Columns.Add(new DataGridTextColumn { Header = "显示名称", Binding = new System.Windows.Data.Binding("DisplayName"), Width = 180 });
+            _grid.Columns.Add(new DataGridTextColumn { Header = "工程路径（相对 VisionPrograms）", Binding = new System.Windows.Data.Binding("ProjectPath"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+            _grid.Columns.Add(new DataGridCheckBoxColumn { Header = "启用", Binding = new System.Windows.Data.Binding("Enabled"), Width = 70 });
+            root.Children.Add(_grid);
+
+            add.Click += delegate { Select(_vm.AddProjectMode()); };
+            current.Click += delegate
+            {
+                if (string.IsNullOrWhiteSpace(_vm.CurrentProjectPath)) { SetStatus("当前工程尚未保存，不能加入映射。", true); return; }
+                var item = _vm.AddProjectMode();
+                if (string.IsNullOrWhiteSpace(item.ProjectPath)) { _vm.RemoveProjectMode(item); SetStatus("当前工程必须先保存到 VisionPrograms 下的独立文件夹。", true); return; }
+                Select(item); SetStatus("已加入当前工程，请确认模式编号后保存。", false);
+            };
+            browse.Click += BrowseProject;
+            remove.Click += delegate { var item = _grid.SelectedItem as ProjectModeDefinition; if (item != null) _vm.RemoveProjectMode(item); };
+            reload.Click += delegate { TryAction(_vm.ReloadProjectModes, "已重新加载映射文件。"); };
+            save.Click += delegate { CommitGrid(); TryAction(_vm.SaveProjectModes, "工程模式映射已保存。"); };
+            close.Click += delegate { Close(); };
+            Content = root;
+        }
+
+        private void BrowseProject(object sender, RoutedEventArgs e)
+        {
+            var item = _grid.SelectedItem as ProjectModeDefinition;
+            if (item == null) { SetStatus("请先新增或选择一条映射。", true); return; }
+            var dialog = new OpenFileDialog { Filter = "加密视觉方案 (*.vfsproj)|*.vfsproj", CheckFileExists = true, InitialDirectory = System.IO.Path.GetDirectoryName(_vm.ProjectModeCatalogPath) };
+            if (dialog.ShowDialog(this) != true) return;
+            string stored;
+            if (!ProjectModeCatalog.TryCreateStoredProjectPath(_vm.ProjectModeCatalogPath, dialog.FileName, out stored))
+            {
+                SetStatus("工程必须是 VisionPrograms 下独立文件夹中的 .vfsproj 文件。", true); return;
+            }
+            item.ProjectPath = stored;
+            if (string.IsNullOrWhiteSpace(item.DisplayName)) item.DisplayName = System.IO.Path.GetFileNameWithoutExtension(dialog.FileName);
+            _grid.Items.Refresh(); SetStatus("已选择：" + stored, false);
+        }
+
+        private void CommitGrid()
+        {
+            _grid.CommitEdit(DataGridEditingUnit.Cell, true);
+            _grid.CommitEdit(DataGridEditingUnit.Row, true);
+        }
+
+        private void Select(ProjectModeDefinition item)
+        {
+            _grid.SelectedItem = item; _grid.ScrollIntoView(item); _grid.BeginEdit();
+        }
+
+        private void TryAction(Action action, string success)
+        {
+            try { action(); SetStatus(success, false); }
+            catch (Exception ex) { SetStatus(ex.Message, true); }
+        }
+
+        private void SetStatus(string message, bool error)
+        {
+            _status.Text = message; _status.Foreground = error ? Brushes.Firebrick : Brushes.SeaGreen;
         }
     }
 
@@ -140,6 +261,7 @@ namespace VisionFlowStudio.App
             _grid.Columns.Add(new DataGridTextColumn { Header = "长度头字节", Binding = new System.Windows.Data.Binding("LengthPrefixBytes"), Width = 78 });
             _grid.Columns.Add(new DataGridComboBoxColumn { Header = "字节序", ItemsSource = new[] { "BigEndian", "LittleEndian" }, SelectedItemBinding = new System.Windows.Data.Binding("LengthByteOrder"), Width = 95 });
             _grid.Columns.Add(new DataGridTextColumn { Header = "最大帧字节", Binding = new System.Windows.Data.Binding("MaxFrameBytes"), Width = 90 });
+            _grid.Columns.Add(new DataGridTextColumn { Header = "重连回传窗口(ms)", Binding = new System.Windows.Data.Binding("ReconnectResultGraceMs"), Width = 120 });
             _grid.Columns.Add(new DataGridTextColumn { Header = "字段分隔符", Binding = new System.Windows.Data.Binding("FieldSeparator"), Width = 85 });
             _grid.Columns.Add(new DataGridTextColumn { Header = "发送结束符", Binding = new System.Windows.Data.Binding("SendTerminator"), Width = 85 });
             _grid.Columns.Add(new DataGridTextColumn { Header = "接收结束符", Binding = new System.Windows.Data.Binding("ReceiveTerminator"), Width = 85 });
@@ -211,6 +333,7 @@ namespace VisionFlowStudio.App
     public sealed class CameraManagerWindow : Window
     {
         private readonly MainViewModel _vm;
+        private readonly CameraDefinition _targetCamera;
         private readonly ObservableCollection<CameraDeviceInfo> _devices = new ObservableCollection<CameraDeviceInfo>();
         private readonly DataGrid _grid;
         private readonly TextBlock _status;
@@ -226,12 +349,12 @@ namespace VisionFlowStudio.App
         private readonly Button _liveButton;
         private CancellationTokenSource _liveCancellation;
 
-        public CameraManagerWindow(MainViewModel vm)
+        public CameraManagerWindow(MainViewModel vm, CameraDefinition targetCamera = null)
         {
-            _vm = vm; Title = "工业相机管理"; Width = 1180; Height = 720; MinWidth = 900; MinHeight = 560; WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            _vm = vm; _targetCamera = targetCamera; Title = targetCamera == null ? "工业相机管理" : "工业相机管理 - " + targetCamera.StationName + " / " + targetCamera.Name; Width = 1180; Height = 720; MinWidth = 900; MinHeight = 560; WindowStartupLocation = WindowStartupLocation.CenterOwner;
             var root = new DockPanel { Margin = new Thickness(10) };
             var tools = new StackPanel { Orientation = Orientation.Horizontal };
-            var refresh = new Button { Content = "刷新设备" }; var connect = new Button { Content = "连接" }; var grab = new Button { Content = "采集一帧" }; _liveButton = new Button { Content = "实时显示" }; var disconnect = new Button { Content = "断开" }; var apply = new Button { Content = "应用参数" }; var loadSet = new Button { Content = "加载 UserSet" }; var saveSet = new Button { Content = "保存到相机 UserSet" };
+            var refresh = new Button { Content = "刷新设备" }; var connect = new Button { Content = "连接" }; var grab = new Button { Content = "采集一帧" }; _liveButton = new Button { Content = "实时显示" }; var disconnect = new Button { Content = "断开" }; var apply = new Button { Content = "应用并绑定" }; var loadSet = new Button { Content = "加载 UserSet" }; var saveSet = new Button { Content = "保存到相机 UserSet" };
             refresh.Click += delegate { RefreshDevices(); }; connect.Click += delegate { Connect(); }; grab.Click += delegate { Grab(); }; _liveButton.Click += delegate { ToggleLive(); }; disconnect.Click += delegate { Disconnect(); }; apply.Click += delegate { ApplySettings(false); }; loadSet.Click += delegate { LoadUserSet(); }; saveSet.Click += delegate { ApplySettings(true); };
             tools.Children.Add(refresh); tools.Children.Add(connect); tools.Children.Add(grab); tools.Children.Add(_liveButton); tools.Children.Add(disconnect); tools.Children.Add(apply); tools.Children.Add(loadSet); tools.Children.Add(saveSet); DockPanel.SetDock(tools, Dock.Top); root.Children.Add(tools);
             _status = new TextBlock { Text = "点击“刷新设备”枚举 Basler、海康和大华相机。", Margin = new Thickness(6), Foreground = System.Windows.Media.Brushes.SlateGray }; DockPanel.SetDock(_status, Dock.Bottom); root.Children.Add(_status);
@@ -259,15 +382,29 @@ namespace VisionFlowStudio.App
             _frameRateEnabled = new CheckBox { Content = "启用采集帧率", Margin = new Thickness(0, 6, 0, 4) }; editor.Children.Add(_frameRateEnabled); _frameRate = AddEditor(editor, "采集帧率 (fps)", "10");
             _userSet = AddCombo(editor, "相机用户配置", new[] { "UserSet1", "UserSet2", "UserSet3" }, "UserSet1");
             Grid.SetColumn(editor, 1); content.Children.Add(editor); root.Children.Add(content); Content = root;
-            Loaded += delegate { Dispatcher.BeginInvoke(new Action(RefreshDevices), DispatcherPriority.Background); };
+            Loaded += delegate { if (_targetCamera != null) SetEditor(ToCameraSettings(_targetCamera)); Dispatcher.BeginInvoke(new Action(RefreshDevices), DispatcherPriority.Background); };
             Closed += delegate { StopLive(); };
         }
 
         private CameraDeviceInfo Selected { get { return _grid.SelectedItem as CameraDeviceInfo; } }
-        private void RefreshDevices() { _devices.Clear(); try { foreach (var item in _vm.CameraRegistry.EnumerateAll()) _devices.Add(item); if (_grid.SelectedItem == null && _devices.Count > 0) _grid.SelectedItem = _devices[0]; _status.Text = "发现 " + _devices.Count(x => !string.IsNullOrWhiteSpace(x.DeviceId)) + " 台相机。"; } catch (Exception ex) { ShowError(ex); } }
-        private void Connect() { try { if (Selected == null || string.IsNullOrWhiteSpace(Selected.DeviceId)) return; var provider = _vm.ConnectCamera(Selected.Vendor, Selected.DeviceId); SetEditor(provider.GetSettings()); _status.Text = Selected.Vendor + " 已连接：" + Selected.DisplayName; } catch (Exception ex) { ShowError(ex); } }
-        private void Grab() { try { if (Selected == null) return; var provider = _vm.ConnectCamera(Selected.Vendor, Selected.DeviceId); provider.ApplySettings(ReadEditor()); var frame = provider.Acquire(3000); DisplayFrame(frame, Selected); _status.Text = "采集成功：" + frame.Width + "×" + frame.Height; } catch (Exception ex) { ShowError(ex); } }
-        private void Disconnect() { try { StopLive(); if (Selected != null) _vm.CameraRegistry.Disconnect(Selected.Vendor); _status.Text = "相机已断开。"; } catch (Exception ex) { ShowError(ex); } }
+        private void RefreshDevices()
+        {
+            _devices.Clear();
+            try
+            {
+                foreach (var item in _vm.CameraRegistry.EnumerateAll()) _devices.Add(item);
+                if (_targetCamera != null && !string.IsNullOrWhiteSpace(_targetCamera.DeviceId))
+                    _grid.SelectedItem = _devices.FirstOrDefault(x => string.Equals(x.Vendor, _targetCamera.Vendor, StringComparison.OrdinalIgnoreCase) && string.Equals(x.DeviceId, _targetCamera.DeviceId, StringComparison.OrdinalIgnoreCase));
+                else if (_targetCamera == null && _grid.SelectedItem == null)
+                    _grid.SelectedItem = _devices.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.DeviceId));
+                var targetText = _targetCamera == null ? string.Empty : " 正在配置 " + _targetCamera.StationName + " / " + _targetCamera.Name + "。";
+                _status.Text = "发现 " + _devices.Count(x => !string.IsNullOrWhiteSpace(x.DeviceId)) + " 台相机。" + targetText;
+            }
+            catch (Exception ex) { ShowError(ex); }
+        }
+        private void Connect() { try { if (Selected == null || string.IsNullOrWhiteSpace(Selected.DeviceId)) return; var provider = _vm.ConnectCamera(Selected.Vendor, Selected.DeviceId); SetEditor(provider.GetSettings()); var actual = provider.ConnectedDevice; _status.Text = string.Format("{0} 已连接：{1} [{2}]{3}", actual.Vendor, actual.DisplayName, string.IsNullOrWhiteSpace(actual.SerialNumber) ? actual.DeviceId : actual.SerialNumber, string.IsNullOrWhiteSpace(actual.IpAddress) ? string.Empty : " @ " + actual.IpAddress); } catch (Exception ex) { ShowError(ex); } }
+        private void Grab() { try { if (Selected == null) return; var provider = _vm.ConnectCamera(Selected.Vendor, Selected.DeviceId); provider.ApplySettings(ReadEditor()); var frame = provider.Acquire(3000); DisplayFrame(frame, Selected); var actual = provider.ConnectedDevice; _status.Text = string.Format("采集成功：{0} [{1}]，{2}×{3}", actual.DisplayName, string.IsNullOrWhiteSpace(actual.SerialNumber) ? actual.DeviceId : actual.SerialNumber, frame.Width, frame.Height); } catch (Exception ex) { ShowError(ex); } }
+        private void Disconnect() { try { StopLive(); if (Selected != null) _vm.CameraRegistry.Disconnect(Selected.Vendor, Selected.DeviceId); _status.Text = "相机已断开。"; } catch (Exception ex) { ShowError(ex); } }
         private void ShowError(Exception ex) { _status.Text = ex.Message; MessageBox.Show(this, ex.Message, "相机操作失败", MessageBoxButton.OK, MessageBoxImage.Error); }
         private void ToggleLive()
         {
@@ -337,7 +474,26 @@ namespace VisionFlowStudio.App
         private void LoadUserSet() { try { if (Selected == null) return; var provider = _vm.ConnectCamera(Selected.Vendor, Selected.DeviceId); provider.LoadUserSet(Convert.ToString(_userSet.SelectedItem)); SetEditor(provider.GetSettings()); _status.Text = "已从相机加载 " + _userSet.SelectedItem; } catch (Exception ex) { ShowError(ex); } }
         private CameraSettings ReadEditor() { double exposure, gain, rate; double.TryParse(_exposure.Text, out exposure); double.TryParse(_gain.Text, out gain); double.TryParse(_frameRate.Text, out rate); return new CameraSettings { ExposureUs = exposure, Gain = gain, TriggerMode = Convert.ToString(_triggerMode.SelectedItem), TriggerSource = Convert.ToString(_triggerSource.SelectedItem), PixelFormat = Convert.ToString(_pixelFormat.SelectedItem), FrameRateEnabled = _frameRateEnabled.IsChecked == true, FrameRate = rate, UserSet = Convert.ToString(_userSet.SelectedItem) }; }
         private void SetEditor(CameraSettings value) { _exposure.Text = value.ExposureUs.ToString("0.###"); _gain.Text = value.Gain.ToString("0.###"); _triggerMode.SelectedItem = value.TriggerMode; _triggerSource.SelectedItem = value.TriggerSource; _pixelFormat.SelectedItem = value.PixelFormat; _frameRateEnabled.IsChecked = value.FrameRateEnabled; _frameRate.Text = value.FrameRate.ToString("0.###"); _userSet.SelectedItem = value.UserSet; }
-        private void SaveCameraDefinition(CameraSettings s) { var item = _vm.Cameras.FirstOrDefault(x => Selected != null && string.Equals(x.Vendor, Selected.Vendor, StringComparison.OrdinalIgnoreCase) && string.Equals(x.DeviceId, Selected.DeviceId, StringComparison.OrdinalIgnoreCase)); if (item == null) { item = new CameraDefinition { Name = Selected.DisplayName, Vendor = Selected.Vendor, DeviceId = Selected.DeviceId }; _vm.Cameras.Add(item); } item.ExposureUs = s.ExposureUs; item.Gain = s.Gain; item.TriggerMode = s.TriggerMode; item.TriggerSource = s.TriggerSource; item.PixelFormat = s.PixelFormat; item.FrameRateEnabled = s.FrameRateEnabled; item.FrameRate = s.FrameRate; item.UserSet = s.UserSet; _vm.CommitProjectStructure(); }
+        private void SaveCameraDefinition(CameraSettings s)
+        {
+            if (Selected == null || string.IsNullOrWhiteSpace(Selected.DeviceId)) throw new InvalidOperationException("请先选择一台物理相机。");
+            var item = _targetCamera;
+            if (item == null)
+            {
+                item = _vm.Cameras.FirstOrDefault(x => string.Equals(x.StationName, _vm.StationName, StringComparison.OrdinalIgnoreCase) && string.Equals(x.Vendor, Selected.Vendor, StringComparison.OrdinalIgnoreCase) && string.Equals(x.DeviceId, Selected.DeviceId, StringComparison.OrdinalIgnoreCase));
+                if (item == null) item = _vm.Cameras.FirstOrDefault(x => string.Equals(x.StationName, _vm.StationName, StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(x.DeviceId));
+                if (item == null) item = _vm.AddCameraForActiveStation();
+            }
+            item.RecipeName = string.Empty; item.StationName = _targetCamera == null ? _vm.StationName : item.StationName;
+            item.Vendor = Selected.Vendor; item.DeviceId = Selected.DeviceId;
+            item.ExposureUs = s.ExposureUs; item.Gain = s.Gain; item.TriggerMode = s.TriggerMode; item.TriggerSource = s.TriggerSource; item.PixelFormat = s.PixelFormat; item.FrameRateEnabled = s.FrameRateEnabled; item.FrameRate = s.FrameRate; item.UserSet = s.UserSet;
+            _vm.BindCameraToSelectedNode(item); _vm.CommitProjectStructure();
+            _status.Text = string.Format("已绑定：{0} / {1} → {2} [{3}]", item.StationName, item.Name, Selected.DisplayName, Selected.DeviceId);
+        }
+        private static CameraSettings ToCameraSettings(CameraDefinition value)
+        {
+            return new CameraSettings { ExposureUs = value.ExposureUs, Gain = value.Gain, TriggerMode = value.TriggerMode, TriggerSource = value.TriggerSource, PixelFormat = value.PixelFormat, FrameRateEnabled = value.FrameRateEnabled, FrameRate = value.FrameRate, UserSet = value.UserSet };
+        }
         private static TextBox AddEditor(Panel panel, string label, string value) { panel.Children.Add(new TextBlock { Text = label, Foreground = System.Windows.Media.Brushes.SlateGray, Margin = new Thickness(0, 4, 0, 2) }); var box = new TextBox { Text = value }; panel.Children.Add(box); return box; }
         private static ComboBox AddCombo(Panel panel, string label, object source, string value) { panel.Children.Add(new TextBlock { Text = label, Foreground = System.Windows.Media.Brushes.SlateGray, Margin = new Thickness(0, 4, 0, 2) }); var box = new ComboBox { ItemsSource = source as System.Collections.IEnumerable, IsEditable = true, SelectedItem = value }; panel.Children.Add(box); return box; }
     }

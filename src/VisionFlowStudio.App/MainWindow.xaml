@@ -20,7 +20,8 @@
    </MenuItem>
    <MenuItem Header="项目(_P)">
     <MenuItem Header="项目属性" Click="ProjectSettings_Click"/>
-    <MenuItem Header="型号 / 工位 / 相机 / 通信配置" Click="ProjectManagement_Click"/>
+    <MenuItem Header="工程模式映射..." Click="ProjectModeManagement_Click"/>
+    <MenuItem Header="型号 / 工位 / 相机 / 光源 / 通信配置" Click="ProjectManagement_Click"/>
    </MenuItem>
    <MenuItem Header="流程(_W)">
     <MenuItem Header="新建流程" Click="NewFlow_Click" InputGestureText="Ctrl+Shift+N"/>
@@ -32,15 +33,27 @@
     <MenuItem Header="添加 VisionMaster 节点" Click="AddVisionMasterNode_Click"/>
     <MenuItem Header="添加 VisionPro 节点" Click="AddVisionProNode_Click"/>
     <MenuItem Header="添加 HALCON 节点" Click="AddHalconNode_Click"/>
+    <MenuItem Header="添加 YOLO 节点">
+     <MenuItem Header="目标检测 Detection" Tag="YoloDetectionNode" Click="AddYoloTaskNode_Click"/>
+     <MenuItem Header="实例分割 Segment" Tag="YoloSegmentationNode" Click="AddYoloTaskNode_Click"/>
+     <MenuItem Header="图像分类 Classification" Tag="YoloClassificationNode" Click="AddYoloTaskNode_Click"/>
+     <MenuItem Header="关键点 Pose" Tag="YoloPoseNode" Click="AddYoloTaskNode_Click"/>
+     <MenuItem Header="旋转框 OBB" Tag="YoloObbNode" Click="AddYoloTaskNode_Click"/>
+    </MenuItem>
     <MenuItem Header="添加 C# 高级脚本节点" Click="AddScriptNode_Click"/>
     <MenuItem Header="添加通信写入节点" Click="AddCommunicationNode_Click"/>
     <Separator/><MenuItem Header="复制节点" Command="{Binding CopyNodeCommand}"/>
+    <MenuItem Header="粘贴节点" Command="{Binding PasteNodeCommand}"/>
     <MenuItem Header="删除节点" Command="{Binding DeleteNodeCommand}"/>
+    <MenuItem Header="撤回删除" Command="{Binding UndoDeleteNodeCommand}" InputGestureText="Ctrl+Z"/>
     <MenuItem Header="上移" Command="{Binding MoveUpCommand}"/>
     <MenuItem Header="下移" Command="{Binding MoveDownCommand}"/>
     <MenuItem Header="启用/禁用" Command="{Binding ToggleNodeCommand}"/>
    </MenuItem>
    <MenuItem Header="运行(_R)">
+    <MenuItem Header="运行界面设计器..." Click="OpenRuntimeDesigner_Click"/>
+    <MenuItem Header="进入生产运行界面" Click="OpenRuntimeDashboard_Click" InputGestureText="F5"/>
+    <Separator/>
     <MenuItem Header="单次运行整个流程" Command="{Binding RunAllCommand}"/>
     <MenuItem Header="连续运行" Command="{Binding RunContinuousCommand}"/>
     <MenuItem Header="启动通讯触发" Command="{Binding RunCommunicationTriggerCommand}"/>
@@ -52,23 +65,65 @@
     <MenuItem Header="系统设置" Click="SystemSettings_Click"/>
     <Separator/>
     <MenuItem Header="工业相机管理" Click="CameraManager_Click"/>
+    <MenuItem Header="光源控制器管理" Click="LightControllerManager_Click"/>
     <MenuItem Header="通信配置" Click="CommunicationManager_Click"/>
+    <MenuItem Header="深度学习数据集标注" Click="OpenAnnotationTool_Click"/>
+    <MenuItem Header="VisionFlow 模型训练中心" Click="OpenTrainingCenter_Click"/>
     <MenuItem Header="视觉平台状态" Click="VisionMasterStatus_Click"/>
     <MenuItem Header="软件授权" Click="LicenseInformation_Click"/>
     <Separator/><MenuItem Header="打开运行数据目录" Click="OpenRunData_Click"/>
    </MenuItem>
-   <MenuItem Header="帮助(_H)"><MenuItem Header="用户手册" Click="HelpContents_Click"/><MenuItem Header="快速入门" Click="QuickStart_Click"/><Separator/><MenuItem Header="关于" Click="About_Click"/></MenuItem>
+   <MenuItem Header="帮助(_H)"><MenuItem Header="用户手册" Click="HelpContents_Click" InputGestureText="F1"/><MenuItem Header="快速入门" Click="QuickStart_Click"/><Separator/><MenuItem Header="关于" Click="About_Click"/></MenuItem>
   </Menu>
   <ToolBar Grid.Row="1" Background="#EFF8FF" BorderBrush="#BFDBFE" BorderThickness="0,0,0,1" Padding="8,3">
-   <Button Content="＋ 选择节点" Click="OpenNodePicker_Click"/><Button Content="VM 节点" Click="AddVisionMasterNode_Click"/><Button Content="VP 节点" Click="AddVisionProNode_Click"/><Button Content="HALCON 节点" Click="AddHalconNode_Click"/><Button Content="C# 脚本" Click="AddScriptNode_Click"/><Button Content="通讯节点" Click="AddCommunicationNode_Click"/>
-   <Button Content="复制" Command="{Binding CopyNodeCommand}"/><Button Content="删除" Command="{Binding DeleteNodeCommand}"/>
+   <Button Content="＋ 选择节点" Click="OpenNodePicker_Click"/><Button Content="VM 节点" Click="AddVisionMasterNode_Click"/><Button Content="VP 节点" Click="AddVisionProNode_Click"/><Button Content="HALCON 节点" Click="AddHalconNode_Click"/><Button Content="YOLO 节点" Click="AddYoloNode_Click"/><Button Content="C# 脚本" Click="AddScriptNode_Click"/><Button Content="通讯节点" Click="AddCommunicationNode_Click"/>
+   <Button Content="复制" Command="{Binding CopyNodeCommand}"/><Button Content="删除" Command="{Binding DeleteNodeCommand}"/><Button Content="撤回删除" Command="{Binding UndoDeleteNodeCommand}"/>
    <Separator/><Button Content="↑ 上移" Command="{Binding MoveUpCommand}"/><Button Content="↓ 下移" Command="{Binding MoveDownCommand}"/>
    <Button Content="启用/禁用" Command="{Binding ToggleNodeCommand}"/>
-   <Separator/><Button Content="▶ 单次运行" Command="{Binding RunAllCommand}" Style="{StaticResource PrimaryButton}"/>
-   <Button Content="⟳ 连续运行" Command="{Binding RunContinuousCommand}"/>
-   <Button Content="⚡ 通讯触发" Command="{Binding RunCommunicationTriggerCommand}"/>
+   <Separator/>
+   <Button Command="{Binding RunAllCommand}">
+    <Button.Style>
+     <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Content" Value="▶ 单次运行"/>
+      <Style.Triggers>
+       <DataTrigger Binding="{Binding ActiveRunMode}" Value="Single">
+        <Setter Property="Content" Value="▶ 单次运行中"/>
+        <Setter Property="Background" Value="#0284C7"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#0369A1"/>
+       </DataTrigger>
+      </Style.Triggers>
+     </Style>
+    </Button.Style>
+   </Button>
+   <Button Command="{Binding RunContinuousCommand}">
+    <Button.Style>
+     <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Content" Value="⟳ 连续运行"/>
+      <Style.Triggers>
+       <DataTrigger Binding="{Binding ActiveRunMode}" Value="Continuous">
+        <Setter Property="Content" Value="⟳ 连续运行中"/>
+        <Setter Property="Background" Value="#16A34A"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#15803D"/>
+       </DataTrigger>
+      </Style.Triggers>
+     </Style>
+    </Button.Style>
+   </Button>
+   <Button Command="{Binding RunCommunicationTriggerCommand}">
+    <Button.Style>
+     <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Content" Value="⚡ 通讯触发"/>
+      <Style.Triggers>
+       <DataTrigger Binding="{Binding ActiveRunMode}" Value="Communication">
+        <Setter Property="Content" Value="⚡ 通讯触发待命"/>
+        <Setter Property="Background" Value="#EA580C"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#C2410C"/>
+       </DataTrigger>
+      </Style.Triggers>
+     </Style>
+    </Button.Style>
+   </Button>
    <Button Content="▷ 单步" Command="{Binding RunSelectedCommand}"/><Button Content="⇥ 从当前运行" Command="{Binding RunFromSelectedCommand}"/>
    <Button Content="■ 停止" Command="{Binding StopCommand}"/>
+   <Separator/><Button Content="▦ 运行界面设计" Click="OpenRuntimeDesigner_Click"/>
+   <Button Content="▣ 生产运行" Click="OpenRuntimeDashboard_Click" Style="{StaticResource PrimaryButton}"/>
   </ToolBar>
 
   <Grid Grid.Row="2" Margin="9">
@@ -78,7 +133,7 @@
 
     <Border Grid.Column="0" Background="{StaticResource PanelBrush}" CornerRadius="6" BorderBrush="#BFDBFE" BorderThickness="1">
      <DockPanel><TextBlock DockPanel.Dock="Top" Text="项目结构" FontWeight="SemiBold" FontSize="13" Padding="13,11"/>
-      <TreeView x:Name="ProjectTree" ItemsSource="{Binding ProjectTree}" Margin="7" BorderThickness="0" MouseDoubleClick="ProjectTree_MouseDoubleClick">
+      <TreeView x:Name="ProjectTree" ItemsSource="{Binding ProjectTree}" Margin="7" BorderThickness="0" MouseDoubleClick="ProjectTree_MouseDoubleClick" MouseRightButtonUp="ProjectTree_MouseRightButtonUp">
        <TreeView.Resources>
         <HierarchicalDataTemplate DataType="{x:Type local:ProjectTreeNodeViewModel}" ItemsSource="{Binding Children}">
          <TextBlock Text="{Binding Header}" Padding="2"/>
@@ -100,7 +155,7 @@
       <TabItem x:Name="FlowEditorTab" Header="流程编辑">
        <DockPanel>
         <Border DockPanel.Dock="Top" Background="#EFF8FF" Padding="9"><StackPanel Orientation="Horizontal"><TextBlock Text="流程名称：" VerticalAlignment="Center"/><TextBox Text="{Binding FlowName, UpdateSourceTrigger=PropertyChanged}" Width="190"/><TextBlock Text="  双击单元格可编辑，右侧可修改完整参数" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"/></StackPanel></Border>
-        <DataGrid ItemsSource="{Binding FlowSteps}" SelectedItem="{Binding SelectedNode}" AutoGenerateColumns="False" SelectionMode="Single" SelectionUnit="FullRow" CanUserAddRows="False">
+        <DataGrid x:Name="FlowGrid" ItemsSource="{Binding FlowSteps}" SelectedItem="{Binding SelectedNode}" AutoGenerateColumns="False" SelectionMode="Single" SelectionUnit="FullRow" CanUserAddRows="False" MouseRightButtonUp="FlowGrid_MouseRightButtonUp">
          <DataGrid.Columns>
           <DataGridTextColumn Header="#" Binding="{Binding Order}" Width="45" IsReadOnly="True"/>
           <DataGridCheckBoxColumn Header="启用" Binding="{Binding Enabled}" Width="55"/>
@@ -147,7 +202,7 @@
               <Grid>
                <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                <Border Background="#E0F2FE" Padding="9,0"><TextBlock Text="{Binding Title}" Foreground="#0F172A" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></Border>
-               <local:VisionImageViewer Grid.Row="1" Source="{Binding Source}"/>
+               <local:VisionImageViewer Grid.Row="1" Source="{Binding Source}" Detections="{Binding Detections}" Overlays="{Binding Overlays}"/>
                <Border Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" Padding="10,5" Background="#CC0F172A" CornerRadius="4"><TextBlock Text="{Binding ResultState}" Foreground="#047857" FontSize="15" FontWeight="Bold"/></Border>
                <Border Grid.Row="2" Padding="9,6" Background="#F1F8FF" BorderBrush="#B9DDF8" BorderThickness="0,1,0,0">
                 <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -170,7 +225,7 @@
         <TabControl.ContentTemplate>
          <DataTemplate>
           <Grid Background="#EAF4FF"><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-           <local:VisionImageViewer Grid.Row="0" Source="{Binding Source}"/>
+           <local:VisionImageViewer Grid.Row="0" Source="{Binding Source}" Detections="{Binding Detections}" Overlays="{Binding Overlays}"/>
            <Border Grid.Row="0" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="18" Padding="14,8" Background="#CC0F172A" CornerRadius="5"><TextBlock Text="{Binding ResultState}" Foreground="#047857" FontSize="18" FontWeight="Bold"/></Border>
            <Border Grid.Row="1" Margin="0" Padding="10,8" Background="#F1F8FF" BorderBrush="#B9DDF8" BorderThickness="0,1,0,0"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="{Binding DisplayResultMessage}" Foreground="#335C81"/><TextBlock Grid.Column="1" Text="{Binding CycleTime}" Foreground="#0369A1" Margin="15,0"/></Grid></Border>
           </Grid>
@@ -196,6 +251,17 @@
         <TextBlock Text="通用运行条件（可选）" FontWeight="SemiBold" Margin="0,4,0,4"/>
         <TextBlock Text="在节点参数中配置 RunWhenKey、RunWhenMode、RunWhenValue。示例：CommunicationTrigger.Camera / Equals / A。未满足时该节点跳过。" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
         <TextBlock Text="节点参数" FontWeight="SemiBold" Margin="0,5"/>
+        <StackPanel Margin="0,0,0,10">
+         <StackPanel.Style>
+          <Style TargetType="StackPanel">
+           <Setter Property="Visibility" Value="Collapsed"/>
+           <Style.Triggers><DataTrigger Binding="{Binding NodeType}" Value="CameraGrabNode"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+          </Style>
+         </StackPanel.Style>
+         <TextBlock Text="工站相机" Foreground="{StaticResource MutedBrush}"/>
+         <ComboBox ItemsSource="{Binding DataContext.AvailableStationCameras, RelativeSource={RelativeSource AncestorType=Window}}" SelectedItem="{Binding CameraName, UpdateSourceTrigger=PropertyChanged}" IsTextSearchEnabled="True" IsEditable="False" Margin="0,4,0,5"/>
+         <TextBlock Text="这里仅显示当前工站的相机。请先双击项目树中的相机，将它绑定到实际设备。" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
+        </StackPanel>
         <StackPanel Margin="0,0,0,8">
          <StackPanel.Style>
           <Style TargetType="StackPanel">
@@ -259,8 +325,68 @@
         <TextBlock Text="流程图像来源（测试图像留空时使用）" Foreground="{StaticResource MutedBrush}"/><ComboBox ItemsSource="{Binding AvailableImageSources}" SelectedItem="{Binding SelectedImageSourceKey}" IsEditable="True" Margin="0,4,0,8"/>
         <TextBlock Text="图像输入名" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding HalconImageInputName}" Margin="0,4,0,8"/>
         <TextBlock Text="OK 输出名（可留空）" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding HalconOkOutputName}" Margin="0,4,0,10"/>
-        <TextBlock Text="控制参数请在节点参数表中添加 Input.参数名" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,10"/>
+        <TextBlock Text="控制参数请在节点参数表中添加 Input.参数名；过程声明 ResourceDirectory 时，框架会自动传入 HDVP 所在目录" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,10"/>
         <WrapPanel><Button Content="打开 HDVP 脚本调试" Click="OpenHalconDebug_Click" Style="{StaticResource PrimaryButton}"/><Button Content="运行选中节点" Command="{Binding RunSelectedCommand}"/></WrapPanel>
+       </StackPanel></ScrollViewer>
+      </TabItem>
+      <TabItem Header="深度学习">
+       <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="13" DataContext="{Binding SelectedNode}">
+        <TextBlock Text="{Binding DisplayNodeName, StringFormat=YOLO ONNX · {0}}" FontSize="16" FontWeight="SemiBold"/>
+        <TextBlock Text="五任务节点共享取图和模型管理；模型任务必须与节点一致。支持 Detection、Segment、Classification、Pose、OBB。" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Margin="0,7,0,12"/>
+        <TextBlock Text="ONNX模型" Foreground="{StaticResource MutedBrush}"/>
+        <Grid Margin="0,4,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding YoloModelPath, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="浏览" Click="BrowseYoloModel_Click"/></Grid>
+        <TextBlock Text="图像输入方式" Foreground="{StaticResource MutedBrush}"/>
+        <ComboBox SelectedValuePath="Tag" SelectedValue="{Binding YoloImageInputMode, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8">
+         <ComboBoxItem Content="单文件 / 流程图像" Tag="SingleFile"/><ComboBoxItem Content="文件夹依次读取" Tag="FolderSequence"/>
+        </ComboBox>
+        <TextBlock Text="单张测试图像（为空时使用流程图像）" Foreground="{StaticResource MutedBrush}"/>
+        <Grid Margin="0,4,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding YoloImagePath, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="选择文件" Click="BrowseYoloImage_Click"/></Grid>
+        <TextBlock Text="图像文件夹" Foreground="{StaticResource MutedBrush}"/>
+        <Grid Margin="0,4,0,4"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding YoloImageFolder, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="选择文件夹" Click="BrowseYoloFolder_Click"/><Button Grid.Column="2" Content="重置序列" Click="ResetYoloFolderSequence_Click"/></Grid>
+        <Grid Margin="0,2,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <StackPanel Orientation="Horizontal"><CheckBox Content="包含子文件夹" IsChecked="{Binding YoloIncludeSubfolders}"/><CheckBox Content="读完后循环" IsChecked="{Binding YoloLoopFolder}" Margin="14,0,0,0"/></StackPanel>
+         <ComboBox Grid.Column="1" SelectedValuePath="Tag" SelectedValue="{Binding YoloFolderSort}"><ComboBoxItem Content="按名称升序" Tag="NameAscending"/><ComboBoxItem Content="按名称降序" Tag="NameDescending"/><ComboBoxItem Content="按修改时间升序" Tag="ModifiedAscending"/><ComboBoxItem Content="按修改时间降序" Tag="ModifiedDescending"/></ComboBox>
+        </Grid>
+        <TextBlock Text="流程图像来源（仅单文件模式且测试图像为空时使用）" Foreground="{StaticResource MutedBrush}"/><ComboBox ItemsSource="{Binding DataContext.AvailableImageSources, RelativeSource={RelativeSource AncestorType=Window}}" Text="{Binding YoloImageSourceKey, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" Margin="0,4,0,8"/>
+        <Separator Margin="0,3,0,8"/>
+        <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <StackPanel Margin="0,0,5,0"><TextBlock Text="置信度" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloConfidenceThreshold, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+         <StackPanel Grid.Column="1" Margin="5,0,0,0"><TextBlock Text="IoU阈值" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloIoUThreshold, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+        </Grid>
+        <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <StackPanel Margin="0,0,5,0"><TextBlock Text="模型输入宽（0=自动）" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloInputWidth, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+         <StackPanel Grid.Column="1" Margin="5,0,0,0"><TextBlock Text="模型输入高（0=自动）" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloInputHeight, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+        </Grid>
+        <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <StackPanel Margin="0,0,5,0"><TextBlock Text="关键点置信度" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloKeypointThreshold, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+         <StackPanel Grid.Column="1" Margin="5,0,0,0"><TextBlock Text="分类 Top-K" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloClassificationTopK, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+        </Grid>
+        <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <StackPanel Margin="0,0,5,0"><TextBlock Text="分类 OK 类别（逗号分隔）" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloOkClassFilter, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+         <StackPanel Grid.Column="1" Margin="5,0,0,0"><TextBlock Text="分类最低得分" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloMinimumClassificationScore, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+        </Grid>
+        <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <StackPanel Margin="0,0,5,0"><TextBlock Text="最大检测数" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloMaxDetections, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+         <StackPanel Grid.Column="1" Margin="5,0,0,0"><TextBlock Text="检测类别过滤（ID或名称，逗号分隔）" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloClassFilter, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+        </Grid>
+        <TextBlock Text="工业缺陷框筛选（像素）" FontWeight="SemiBold" Margin="0,12,0,6"/>
+        <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <StackPanel Margin="0,0,5,0"><TextBlock Text="最小框宽" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloMinBoxWidth, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+         <StackPanel Grid.Column="1" Margin="5,0,0,0"><TextBlock Text="最小框高" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloMinBoxHeight, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+        </Grid>
+        <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <StackPanel Margin="0,0,5,0"><TextBlock Text="最小框面积（0=不限）" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloMinBoxArea, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+         <StackPanel Grid.Column="1" Margin="5,0,0,0"><TextBlock Text="最大框面积（0=不限）" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloMaxBoxArea, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+        </Grid>
+        <CheckBox Content="跨类别执行 NMS（类别无关）" IsChecked="{Binding YoloAgnosticNms}" Margin="0,8,0,0"/>
+        <TextBlock Text="判定与运行" FontWeight="SemiBold" Margin="0,12,0,6"/>
+        <CheckBox Content="满足NG条件时判定为NG" IsChecked="{Binding YoloNgWhenDetected}"/>
+        <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <StackPanel Margin="0,0,5,0"><TextBlock Text="NG最少缺陷数" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloNgMinimumCount, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+         <StackPanel Grid.Column="1" Margin="5,0,0,0"><TextBlock Text="NG类别过滤（空=所有类别）" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding YoloNgClassFilter, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+        </Grid>
+        <TextBlock Text="执行设备" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0"/><ComboBox SelectedValuePath="Tag" SelectedValue="{Binding YoloExecutionProvider}" Margin="0,4,0,10"><ComboBoxItem Content="CPU" Tag="CPU"/><ComboBoxItem Content="自动" Tag="Auto"/></ComboBox>
+        <WrapPanel><Button Content="运行选中节点" Command="{Binding DataContext.RunSelectedCommand, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource PrimaryButton}"/><Button Content="打开数据集标注" Click="OpenAnnotationTool_Click"/><Button Content="打开模型训练中心" Click="OpenTrainingCenter_Click"/></WrapPanel>
        </StackPanel></ScrollViewer>
       </TabItem>
       <TabItem Header="C# 脚本">
@@ -341,7 +467,7 @@
   </Grid>
   <Border Grid.Row="3" Background="#DFF2FF" BorderBrush="#B9DDF8" BorderThickness="0,1,0,0" Padding="12,0">
    <Grid>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <TextBlock Text="{Binding ProjectStatusText}" Foreground="#335C81" VerticalAlignment="Center"/>
     <Border Grid.Column="1" Background="#FFFFFF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="11" Padding="9,2" Margin="6,0">
      <TextBlock Text="{Binding PlatformMessageDisplay}" Foreground="#0369A1" VerticalAlignment="Center"/>
@@ -350,7 +476,13 @@
      <TextBlock Text="{Binding RunStateDisplay}" Foreground="#047857" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </Border>
     <TextBlock Grid.Column="3" Text="{Binding CurrentFlowStatusText}" Foreground="#64748B" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-    <TextBlock Grid.Column="4" Text="{Binding CurrentTimeText}" Foreground="#335C81" Margin="16,0,0,0" VerticalAlignment="Center"/>
+    <Border Grid.Column="4" Background="{Binding CpuUsageBackground}" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="10,0,3,0">
+     <TextBlock Text="{Binding CpuUsageText}" Foreground="{Binding CpuUsageForeground}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    </Border>
+    <Border Grid.Column="5" Background="{Binding MemoryUsageBackground}" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="3,0">
+     <TextBlock Text="{Binding MemoryUsageText}" Foreground="{Binding MemoryUsageForeground}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    </Border>
+    <TextBlock Grid.Column="6" Text="{Binding CurrentTimeText}" Foreground="#335C81" Margin="14,0,0,0" VerticalAlignment="Center"/>
    </Grid>
   </Border>
  </Grid>

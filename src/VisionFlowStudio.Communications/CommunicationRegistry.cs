@@ -47,6 +47,7 @@ namespace VisionFlowStudio.Communications
     public sealed class CommunicationRegistry : IDisposable
     {
         public Func<string, object> RuntimeValueProvider { get; set; }
+        public ICommunicationCommandProcessor CommandProcessor { get; set; }
 
         private sealed class Session
         {
@@ -64,8 +65,15 @@ namespace VisionFlowStudio.Communications
                 public string ConnectionId;
             }
 
+            private sealed class ConnectionLease
+            {
+                public string RemoteAddress;
+                public DateTime LastSeenUtc;
+            }
+
             private readonly CommunicationDefinition _config;
             private readonly Func<string, object> _runtimeValueProvider;
+            private readonly ICommunicationCommandProcessor _commandProcessor;
             private readonly Encoding _encoding;
             private readonly string _sendTerminator;
             private readonly string _receiveTerminator;
@@ -76,6 +84,8 @@ namespace VisionFlowStudio.Communications
             private readonly ConcurrentQueue<ReceivedMessage> _messages = new ConcurrentQueue<ReceivedMessage>();
             private readonly List<TcpClient> _clients = new List<TcpClient>();
             private readonly Dictionary<TcpClient, string> _connectionIds = new Dictionary<TcpClient, string>();
+            private readonly Dictionary<string, ConnectionLease> _connectionLeases = new Dictionary<string, ConnectionLease>(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<TcpClient, object> _sendLocks = new Dictionary<TcpClient, object>();
             private readonly object _clientsSync = new object();
             private readonly CancellationTokenSource _cancellation = new CancellationTokenSource();
             private TcpListener _listener;
@@ -83,10 +93,11 @@ namespace VisionFlowStudio.Communications
             private volatile bool _disposed;
             private volatile string _lastError;
 
-            public TcpTextTransport(CommunicationDefinition config, Func<string, object> runtimeValueProvider)
+            public TcpTextTransport(CommunicationDefinition config, Func<string, object> runtimeValueProvider, ICommunicationCommandProcessor commandProcessor)
             {
                 _config = config;
                 _runtimeValueProvider = runtimeValueProvider;
+                _commandProcessor = commandProcessor;
                 _encoding = ResolveEncoding(config.TextEncoding);
                 _sendTerminator = DecodeTerminator(ResolveTerminator(config.SendTerminator, config.MessageTerminator));
                 _receiveTerminator = DecodeTerminator(ResolveTerminator(config.ReceiveTerminator, config.MessageTerminator));
@@ -138,15 +149,21 @@ namespace VisionFlowStudio.Communications
                         clients = _clients.Where(IsConnected)
                             .Where(x => string.IsNullOrWhiteSpace(connectionId) || ConnectionIdEquals(x, connectionId))
                             .ToArray();
+                        if (clients.Length == 0 && !string.IsNullOrWhiteSpace(connectionId))
+                            clients = FindReconnectedClients(connectionId);
                     }
-                    if (clients.Length == 0) throw new InvalidOperationException("TCP 服务器当前没有已连接的客户端");
+                    if (clients.Length == 0)
+                        throw new InvalidOperationException(string.IsNullOrWhiteSpace(connectionId)
+                            ? "TCP 服务器当前没有已连接的客户端"
+                            : "TCP 原始请求连接已断开，结果未发送到其他重连客户端");
                     var sent = 0;
+                    Exception sendError = null;
                     foreach (var client in clients)
                     {
                         try { WritePayload(client, payload); sent++; }
-                        catch { RemoveClient(client); }
+                        catch (Exception ex) { sendError = ex; RemoveClient(client); }
                     }
-                    if (sent == 0) throw new InvalidOperationException("TCP 服务器向客户端发送失败");
+                    if (sent == 0) throw new InvalidOperationException("TCP 服务器向客户端发送失败" + (sendError == null ? string.Empty : "：" + sendError.Message));
                     return sent;
                 }
                 if (!IsConnected(_client)) throw new InvalidOperationException("TCP 客户端未连接");
@@ -165,7 +182,8 @@ namespace VisionFlowStudio.Communications
                         throw new TimeoutException("TCP 客户端连接超时");
                     if (connect.IsFaulted) throw connect.Exception == null ? new InvalidOperationException("TCP 客户端连接失败") : connect.Exception.GetBaseException();
                     _client = client;
-                    Task.Run(() => ReceiveLoopAsync(client, _cancellation.Token));
+                    lock (_clientsSync) _sendLocks[client] = new object();
+                    StartReceiveLoop(client);
                 }
                 catch { try { client.Close(); } catch { } throw; }
             }
@@ -187,8 +205,8 @@ namespace VisionFlowStudio.Communications
                     {
                         client = await _listener.AcceptTcpClientAsync().ConfigureAwait(false);
                         ConfigureClient(client);
-                        lock (_clientsSync) { _clients.Add(client); _connectionIds[client] = Guid.NewGuid().ToString("N"); }
-                        var receiveTask = Task.Run(() => ReceiveLoopAsync(client, token));
+                        RegisterServerClient(client);
+                        StartReceiveLoop(client);
                     }
                     catch (ObjectDisposedException) { break; }
                     catch (SocketException ex)
@@ -206,16 +224,27 @@ namespace VisionFlowStudio.Communications
                 }
             }
 
-            private async Task ReceiveLoopAsync(TcpClient client, CancellationToken token)
+            private void StartReceiveLoop(TcpClient client)
+            {
+                var thread = new Thread(() => ReceiveLoop(client, _cancellation.Token))
+                {
+                    IsBackground = true,
+                    Name = "VisionFlow TCP Receive"
+                };
+                thread.Start();
+            }
+
+            private void ReceiveLoop(TcpClient client, CancellationToken token)
             {
                 var bytes = new byte[4096];
                 var pending = new MemoryStream();
                 try
                 {
-                    var stream = client.GetStream();
+                    var socket = client.Client;
                     while (!token.IsCancellationRequested)
                     {
-                        var byteCount = await stream.ReadAsync(bytes, 0, bytes.Length, token).ConfigureAwait(false);
+                        if (!socket.Poll(100000, SelectMode.SelectRead)) continue;
+                        var byteCount = socket.Receive(bytes, 0, bytes.Length, SocketFlags.None);
                         if (byteCount <= 0) break;
                         pending.Position = pending.Length;
                         pending.Write(bytes, 0, byteCount);
@@ -338,11 +367,39 @@ namespace VisionFlowStudio.Communications
             private void HandleReceivedMessage(string message, TcpClient sourceClient)
             {
                 if (sourceClient == null) sourceClient = IsServer ? FindSingleConnectedClient() : _client;
+                TouchConnection(sourceClient);
+                if (TryProcessCommand(message ?? string.Empty, sourceClient)) return;
                 if (TryAutoRespond(message ?? string.Empty, sourceClient)) return;
                 var connectionId = GetConnectionId(sourceClient);
                 _messages.Enqueue(new ReceivedMessage { Text = message ?? string.Empty, ConnectionId = connectionId });
                 ReceivedMessage discarded;
                 while (_messages.Count > 1000) _messages.TryDequeue(out discarded);
+            }
+
+            private bool TryProcessCommand(string message, TcpClient sourceClient)
+            {
+                if (_commandProcessor == null || !string.Equals(_config.PayloadFormat, "Json", StringComparison.OrdinalIgnoreCase)) return false;
+                IDictionary<string, object> fields;
+                try { fields = new JavaScriptSerializer().DeserializeObject(message) as IDictionary<string, object>; }
+                catch { return false; }
+                if (fields == null) return false;
+                var request = new CommunicationCommandRequest
+                {
+                    Protocol = _config.Protocol ?? string.Empty,
+                    Channel = _config.Name ?? string.Empty,
+                    ConnectionId = GetConnectionId(sourceClient),
+                    RawMessage = message,
+                    Fields = new Dictionary<string, object>(fields, StringComparer.OrdinalIgnoreCase)
+                };
+                var response = _commandProcessor.Process(request);
+                if (response == null || !response.Handled) return false;
+                if (response.Fields != null && response.Fields.Count > 0)
+                {
+                    if (sourceClient == null || !IsConnected(sourceClient)) throw new InvalidOperationException("TCP 命令应答时连接已断开");
+                    var payload = new JavaScriptSerializer { MaxJsonLength = _maxFrameBytes }.Serialize(response.Fields);
+                    WritePayload(sourceClient, BuildFrame(payload));
+                }
+                return response.ConsumeRequest;
             }
 
             private bool TryAutoRespond(string message, TcpClient sourceClient)
@@ -386,6 +443,80 @@ namespace VisionFlowStudio.Communications
                 string id; return _connectionIds.TryGetValue(client, out id) && string.Equals(id, connectionId, StringComparison.OrdinalIgnoreCase);
             }
 
+            private void RegisterServerClient(TcpClient client)
+            {
+                var remoteAddress = GetRemoteAddress(client);
+                var now = DateTime.UtcNow;
+                lock (_clientsSync)
+                {
+                    CleanupExpiredLeases(now);
+                    var activeIds = new HashSet<string>(_connectionIds.Values, StringComparer.OrdinalIgnoreCase);
+                    var reusable = _connectionLeases
+                        .Where(x => !activeIds.Contains(x.Key) && string.Equals(x.Value.RemoteAddress, remoteAddress, StringComparison.OrdinalIgnoreCase) &&
+                            (now - x.Value.LastSeenUtc).TotalMilliseconds <= GetReconnectGraceMs())
+                        .OrderByDescending(x => x.Value.LastSeenUtc)
+                        .Select(x => x.Key)
+                        .Take(2)
+                        .ToArray();
+                    var connectionId = reusable.Length == 1 ? reusable[0] : Guid.NewGuid().ToString("N");
+                    _clients.Add(client);
+                    _connectionIds[client] = connectionId;
+                    _connectionLeases[connectionId] = new ConnectionLease { RemoteAddress = remoteAddress, LastSeenUtc = now };
+                    _sendLocks[client] = new object();
+                }
+            }
+
+            private TcpClient[] FindReconnectedClients(string connectionId)
+            {
+                ConnectionLease original;
+                if (!_connectionLeases.TryGetValue(connectionId, out original)) return new TcpClient[0];
+                var now = DateTime.UtcNow;
+                if ((now - original.LastSeenUtc).TotalMilliseconds > GetReconnectGraceMs()) return new TcpClient[0];
+                var candidates = _clients.Where(IsConnected).Where(client =>
+                {
+                    string id;
+                    ConnectionLease lease;
+                    return _connectionIds.TryGetValue(client, out id) &&
+                        _connectionLeases.TryGetValue(id, out lease) &&
+                        string.Equals(lease.RemoteAddress, original.RemoteAddress, StringComparison.OrdinalIgnoreCase);
+                }).ToArray();
+                return candidates.Length == 1 ? candidates : new TcpClient[0];
+            }
+
+            private void TouchConnection(TcpClient client)
+            {
+                if (!IsServer || client == null) return;
+                lock (_clientsSync)
+                {
+                    string id;
+                    ConnectionLease lease;
+                    if (_connectionIds.TryGetValue(client, out id) && _connectionLeases.TryGetValue(id, out lease))
+                        lease.LastSeenUtc = DateTime.UtcNow;
+                }
+            }
+
+            private int GetReconnectGraceMs()
+            {
+                return Math.Max(1000, _config.ReconnectResultGraceMs <= 0 ? 15000 : _config.ReconnectResultGraceMs);
+            }
+
+            private void CleanupExpiredLeases(DateTime now)
+            {
+                var activeIds = new HashSet<string>(_connectionIds.Values, StringComparer.OrdinalIgnoreCase);
+                foreach (var id in _connectionLeases.Where(x => !activeIds.Contains(x.Key) && (now - x.Value.LastSeenUtc).TotalMilliseconds > GetReconnectGraceMs()).Select(x => x.Key).ToArray())
+                    _connectionLeases.Remove(id);
+            }
+
+            private static string GetRemoteAddress(TcpClient client)
+            {
+                try
+                {
+                    var endpoint = client == null ? null : client.Client.RemoteEndPoint as IPEndPoint;
+                    return endpoint == null ? string.Empty : endpoint.Address.ToString();
+                }
+                catch { return string.Empty; }
+            }
+
             private TcpClient CreateClient()
             {
                 var client = new TcpClient(); ConfigureClient(client); return client;
@@ -398,17 +529,39 @@ namespace VisionFlowStudio.Communications
                 client.SendTimeout = Math.Max(0, _config.ReceiveTimeoutMs);
             }
 
-            private static void WritePayload(TcpClient client, byte[] payload)
+            private void WritePayload(TcpClient client, byte[] payload)
             {
-                var stream = client.GetStream();
-                stream.Write(payload, 0, payload.Length);
-                stream.Flush();
+                object sendLock;
+                lock (_clientsSync)
+                {
+                    if (!_sendLocks.TryGetValue(client, out sendLock))
+                    {
+                        sendLock = new object();
+                        _sendLocks[client] = sendLock;
+                    }
+                }
+                lock (sendLock)
+                {
+                    if (!IsConnected(client)) throw new IOException("TCP 连接已断开");
+                    var stream = client.GetStream();
+                    stream.Write(payload, 0, payload.Length);
+                    stream.Flush();
+                }
             }
 
             private void RemoveClient(TcpClient client)
             {
                 if (client == null) return;
-                lock (_clientsSync) { _clients.Remove(client); _connectionIds.Remove(client); }
+                lock (_clientsSync)
+                {
+                    string id;
+                    if (_connectionIds.TryGetValue(client, out id))
+                    {
+                        ConnectionLease lease;
+                        if (_connectionLeases.TryGetValue(id, out lease)) lease.LastSeenUtc = DateTime.UtcNow;
+                    }
+                    _clients.Remove(client); _connectionIds.Remove(client); _sendLocks.Remove(client);
+                }
                 try { client.Close(); } catch { }
             }
 
@@ -420,7 +573,7 @@ namespace VisionFlowStudio.Communications
                 try { if (_listener != null) _listener.Stop(); } catch { }
                 try { if (_client != null) _client.Close(); } catch { }
                 TcpClient[] clients;
-                lock (_clientsSync) { clients = _clients.ToArray(); _clients.Clear(); _connectionIds.Clear(); }
+                lock (_clientsSync) { clients = _clients.ToArray(); _clients.Clear(); _connectionIds.Clear(); _connectionLeases.Clear(); _sendLocks.Clear(); }
                 foreach (var client in clients) try { client.Close(); } catch { }
                 _cancellation.Dispose();
             }
@@ -514,6 +667,18 @@ namespace VisionFlowStudio.Communications
                 return new CommunicationOperationResult { Success = true, Message = detail };
             }
             catch (Exception ex) { return new CommunicationOperationResult { Success = false, Message = (config == null ? "通信通道" : config.Name) + " 连接失败：" + ex.Message }; }
+        }
+
+        public CommunicationOperationResult EnsureReady(CommunicationDefinition config)
+        {
+            try
+            {
+                var session = GetOrCreate(config);
+                var tcp = session.Device as TcpTextTransport;
+                var detail = tcp == null ? config.Name + " 连接就绪" : config.Name + " " + tcp.GetConnectionDescription();
+                return new CommunicationOperationResult { Success = true, Message = detail };
+            }
+            catch (Exception ex) { return new CommunicationOperationResult { Success = false, Message = (config == null ? "通信通道" : config.Name) + " 准备失败：" + ex.Message }; }
         }
 
         public CommunicationOperationResult Write(CommunicationDefinition config, string address, string dataType, object value)
@@ -699,7 +864,7 @@ namespace VisionFlowStudio.Communications
         {
             if (IsTcpProtocol(config.Protocol))
             {
-                var tcp = new TcpTextTransport(config, ResolveTemplateValue); tcp.Start();
+                var tcp = new TcpTextTransport(config, ResolveTemplateValue, CommandProcessor); tcp.Start();
                 return new Session { Device = tcp, IsTcpText = true };
             }
             object device; var serial = false;

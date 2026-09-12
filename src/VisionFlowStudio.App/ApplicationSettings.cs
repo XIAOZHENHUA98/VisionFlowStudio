@@ -10,6 +10,12 @@ using System.Text;
 
 namespace VisionFlowStudio.App
 {
+    public enum RuntimeAccessRole
+    {
+        Operator = 0,
+        Engineer = 1,
+        Administrator = 2
+    }
     [DataContract]
     public sealed class ApplicationSettings
     {
@@ -18,9 +24,71 @@ namespace VisionFlowStudio.App
         [DataMember] public bool AutoLoadProject { get; set; }
         [DataMember] public string AutoLoadProjectPath { get; set; } = string.Empty;
         [DataMember] public string ProtectedProjectPassword { get; set; } = string.Empty;
+        [DataMember] public bool AutoEnterProductionAfterProjectLoad { get; set; }
+        [DataMember] public bool AutoStartCommunicationTriggerAfterProjectLoad { get; set; }
         [DataMember] public bool AutoSaveProject { get; set; }
         [DataMember] public int AutoSaveIntervalMinutes { get; set; } = 5;
         [DataMember] public string Language { get; set; } = "zh-CN";
+        [DataMember] public bool RuntimeAccessControlEnabled { get; set; }
+        [DataMember] public string EngineerPasswordSalt { get; set; } = string.Empty;
+        [DataMember] public string EngineerPasswordHash { get; set; } = string.Empty;
+        [DataMember] public string AdministratorPasswordSalt { get; set; } = string.Empty;
+        [DataMember] public string AdministratorPasswordHash { get; set; } = string.Empty;
+
+        public bool HasRuntimePassword(RuntimeAccessRole role)
+        {
+            if (role == RuntimeAccessRole.Engineer)
+                return !string.IsNullOrWhiteSpace(EngineerPasswordSalt) && !string.IsNullOrWhiteSpace(EngineerPasswordHash);
+            if (role == RuntimeAccessRole.Administrator)
+                return !string.IsNullOrWhiteSpace(AdministratorPasswordSalt) && !string.IsNullOrWhiteSpace(AdministratorPasswordHash);
+            return true;
+        }
+
+        public bool HasConfiguredRuntimeAccess
+        {
+            get { return HasRuntimePassword(RuntimeAccessRole.Engineer) || HasRuntimePassword(RuntimeAccessRole.Administrator); }
+        }
+
+        public void SetRuntimePassword(RuntimeAccessRole role, string password)
+        {
+            if (role == RuntimeAccessRole.Operator) throw new ArgumentException("操作员角色不使用密码。", nameof(role));
+            if (string.IsNullOrWhiteSpace(password) || password.Length < 6) throw new ArgumentException("权限密码至少需要 6 个字符。", nameof(password));
+            var salt = new byte[16];
+            using (var random = RandomNumberGenerator.Create()) random.GetBytes(salt);
+            var hash = DerivePasswordHash(password, salt);
+            if (role == RuntimeAccessRole.Engineer)
+            {
+                EngineerPasswordSalt = Convert.ToBase64String(salt);
+                EngineerPasswordHash = Convert.ToBase64String(hash);
+            }
+            else
+            {
+                AdministratorPasswordSalt = Convert.ToBase64String(salt);
+                AdministratorPasswordHash = Convert.ToBase64String(hash);
+            }
+        }
+
+        public bool VerifyRuntimePassword(RuntimeAccessRole role, string password)
+        {
+            if (role == RuntimeAccessRole.Operator || string.IsNullOrEmpty(password) || !HasRuntimePassword(role)) return false;
+            try
+            {
+                var saltText = role == RuntimeAccessRole.Engineer ? EngineerPasswordSalt : AdministratorPasswordSalt;
+                var hashText = role == RuntimeAccessRole.Engineer ? EngineerPasswordHash : AdministratorPasswordHash;
+                var expected = Convert.FromBase64String(hashText);
+                var actual = DerivePasswordHash(password, Convert.FromBase64String(saltText));
+                if (expected.Length != actual.Length) return false;
+                var difference = 0;
+                for (var i = 0; i < expected.Length; i++) difference |= expected[i] ^ actual[i];
+                return difference == 0;
+            }
+            catch { return false; }
+        }
+
+        private static byte[] DerivePasswordHash(string password, byte[] salt)
+        {
+            using (var derive = new Rfc2898DeriveBytes(password, salt, 100000)) return derive.GetBytes(32);
+        }
 
         public string GetProjectPassword()
         {

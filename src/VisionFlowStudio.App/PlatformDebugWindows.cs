@@ -7,155 +7,12 @@ using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Forms.Integration;
 using System.Xml;
 using System.Xml.Linq;
 using System.Text.RegularExpressions;
-using Cognex.VisionPro;
-using Cognex.VisionPro.ToolBlock;
-using VM.Core;
-using VMControls.WPF.Release;
 
 namespace VisionFlowStudio.App
 {
-    public sealed class VisionProDebugWindow : Window
-    {
-        private readonly string _path;
-        private readonly CogToolBlockEditV2 _editor;
-        private readonly TextBlock _status;
-        private string _imagePath;
-        private readonly string _imageInputName;
-        private IDisposable _inputImage;
-
-        public VisionProDebugWindow(string path, string imagePath, string imageInputName)
-        {
-            _path = Path.GetFullPath(path ?? string.Empty);
-            if (!File.Exists(_path)) throw new FileNotFoundException("找不到 VisionPro VPP", _path);
-            _imagePath = imagePath ?? string.Empty;
-            _imageInputName = string.IsNullOrWhiteSpace(imageInputName) ? "InputImage" : imageInputName.Trim();
-            var toolBlock = CogSerializer.LoadObjectFromFile(_path) as CogToolBlock;
-            if (toolBlock == null) throw new InvalidOperationException("VPP 中不包含 CogToolBlock");
-
-            Title = "VisionPro ToolBlock 调试 - " + Path.GetFileName(_path); Width = 1280; Height = 820; MinWidth = 900; MinHeight = 600; WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            var root = new DockPanel();
-            var top = new DockPanel { Margin = new Thickness(8) };
-            var save = new Button { Content = "保存 VPP", Width = 100 }; var reload = new Button { Content = "重新载入", Width = 100 };
-            var inject = new Button { Content = "重新注入图像", Width = 110 }; var choose = new Button { Content = "选择图像", Width = 90 };
-            _status = new TextBlock { Text = _path, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
-            save.Click += delegate { Save(); }; reload.Click += delegate { Reload(); }; inject.Click += delegate { InjectInputImage(true); }; choose.Click += delegate { ChooseImage(); };
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal }; buttons.Children.Add(save); buttons.Children.Add(reload); buttons.Children.Add(inject); buttons.Children.Add(choose);
-            DockPanel.SetDock(buttons, Dock.Left); top.Children.Add(buttons); top.Children.Add(_status); DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
-
-            _editor = new CogToolBlockEditV2 { Dock = System.Windows.Forms.DockStyle.Fill, Subject = toolBlock };
-            var host = new WindowsFormsHost { Child = _editor }; root.Children.Add(host); Content = root;
-            Loaded += delegate { InjectInputImage(false); };
-            Closed += delegate { _editor.Subject = null; if (_inputImage != null) _inputImage.Dispose(); _editor.Dispose(); };
-        }
-
-        private void Save()
-        {
-            try { CogSerializer.SaveObjectToFile(_editor.Subject, _path); _status.Text = "已保存：" + _path; }
-            catch (Exception ex) { MessageBox.Show(this, ex.Message, "保存 VPP 失败", MessageBoxButton.OK, MessageBoxImage.Error); }
-        }
-
-        private void Reload()
-        {
-            try
-            {
-                var loaded = CogSerializer.LoadObjectFromFile(_path) as CogToolBlock;
-                if (loaded == null) throw new InvalidOperationException("VPP 中不包含 CogToolBlock");
-                if (_inputImage != null) { _inputImage.Dispose(); _inputImage = null; }
-                _editor.Subject = loaded; InjectInputImage(false);
-            }
-            catch (Exception ex) { MessageBox.Show(this, ex.Message, "重新载入失败", MessageBoxButton.OK, MessageBoxImage.Error); }
-        }
-
-        private void ChooseImage()
-        {
-            var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "图像|*.bmp;*.png;*.jpg;*.jpeg;*.tif;*.tiff|所有文件|*.*", CheckFileExists = true };
-            if (dialog.ShowDialog(this) != true) return; _imagePath = dialog.FileName; InjectInputImage(true);
-        }
-
-        private void InjectInputImage(bool showError)
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(_imagePath) || !File.Exists(_imagePath)) { _status.Text = "未找到调试图像，请点击“选择图像”。"; return; }
-                var toolBlock = _editor.Subject as CogToolBlock; if (toolBlock == null) throw new InvalidOperationException("当前编辑器没有 CogToolBlock");
-                using (var source = new System.Drawing.Bitmap(_imagePath))
-                using (var normalized = new System.Drawing.Bitmap(source.Width, source.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb))
-                {
-                    using (var graphics = System.Drawing.Graphics.FromImage(normalized)) graphics.DrawImage(source, 0, 0, source.Width, source.Height);
-                    var image = new CogImage24PlanarColor(normalized); toolBlock.Inputs[_imageInputName].Value = image;
-                    if (_inputImage != null) _inputImage.Dispose(); _inputImage = image as IDisposable;
-                }
-                _editor.Subject = toolBlock;
-                _status.Text = string.Format("已注入 {0} → {1}（{2}）", Path.GetFileName(_imagePath), _imageInputName, _imagePath);
-            }
-            catch (Exception ex) { _status.Text = "图像注入失败：" + ex.Message; if (showError) MessageBox.Show(this, ex.Message, "VisionPro 图像注入失败", MessageBoxButton.OK, MessageBoxImage.Error); }
-        }
-    }
-
-    public sealed class VisionMasterDebugWindow : Window
-    {
-        private readonly TextBlock _status;
-        private readonly VmMainViewConfigControl _procedureControl;
-        private readonly MainViewModel _vm;
-        private readonly FlowNodeViewModel _node;
-        private readonly string _procedureName;
-        private readonly string _imageInputName;
-        private string _imagePath;
-
-        public VisionMasterDebugWindow(MainViewModel vm, FlowNodeViewModel node, string solutionPath, string procedureName, string imagePath, string imageInputName)
-        {
-            _vm = vm; _node = node;
-            _procedureName = procedureName;
-            _imagePath = imagePath ?? string.Empty;
-            _imageInputName = string.IsNullOrWhiteSpace(imageInputName) ? "InputImage" : imageInputName.Trim();
-            Title = "VisionMaster Solution 调试 - " + Path.GetFileName(solutionPath); Width = 1100; Height = 760; MinWidth = 820; MinHeight = 560; WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            var root = new DockPanel(); var top = new DockPanel { Margin = new Thickness(8) };
-            var save = new Button { Content = "保存 Solution", Width = 110 }; var injectRun = new Button { Content = "注入图像并运行", Width = 125 }; var choose = new Button { Content = "选择图像", Width = 90 };
-            _status = new TextBlock { Text = solutionPath, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
-            save.Click += delegate { try { VmSolution.Save(); _vm.RefreshVisionOutputChoices(); _status.Text = "Solution 已保存，通讯输出列表已刷新。"; } catch (Exception ex) { MessageBox.Show(this, ex.Message, "保存失败", MessageBoxButton.OK, MessageBoxImage.Error); } };
-            injectRun.Click += delegate { InjectImageAndRun(true); }; choose.Click += delegate { ChooseImage(); };
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal }; buttons.Children.Add(save); buttons.Children.Add(injectRun); buttons.Children.Add(choose);
-            DockPanel.SetDock(buttons, Dock.Left); top.Children.Add(buttons); top.Children.Add(_status); DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
-            var workspace = new Grid();
-            workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            _procedureControl = new VmMainViewConfigControl { IsOpenParams = true };
-            Grid.SetColumn(_procedureControl, 0); workspace.Children.Add(_procedureControl);
-            root.Children.Add(workspace); Content = root;
-            Loaded += delegate { BindAndInitialize(); };
-            Closed += delegate { _procedureControl.Dispose(); _vm.ReloadVisionMasterOutputChoices(_node); };
-        }
-
-        private void BindAndInitialize()
-        {
-            try { _procedureControl.BindSingleProcedure(_procedureName); InjectImageAndRun(false); }
-            catch (Exception ex) { _status.Text = "调试控件初始化失败：" + ex.Message; MessageBox.Show(this, ex.Message, "VisionMaster 调试初始化失败", MessageBoxButton.OK, MessageBoxImage.Error); }
-        }
-
-        private void ChooseImage()
-        {
-            var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "图像|*.bmp;*.png;*.jpg;*.jpeg;*.tif;*.tiff|所有文件|*.*", CheckFileExists = true };
-            if (dialog.ShowDialog(this) != true) return; _imagePath = dialog.FileName; InjectImageAndRun(true);
-        }
-
-        private void InjectImageAndRun(bool showError)
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(_imagePath) || !File.Exists(_imagePath)) { _status.Text = "流程已绑定，但未找到调试图像；请点击“选择图像”。"; return; }
-                var result = _vm.RunVisionMasterDebugImage(_node, _procedureName, _imagePath, _imageInputName);
-                if (result.Status == VisionFlowStudio.Core.NodeRunStatus.Error) throw new InvalidOperationException(result.Message);
-                _procedureControl.BindSingleProcedure(_procedureName);
-                _status.Text = string.Format("已注入 {0} → {1}，{2}（{3:0.0} ms）", Path.GetFileName(_imagePath), _imageInputName, result.Status, result.CostMs);
-            }
-            catch (Exception ex) { _status.Text = "图像注入/运行失败：" + ex.Message; if (showError) MessageBox.Show(this, ex.Message, "VisionMaster 图像注入失败", MessageBoxButton.OK, MessageBoxImage.Error); }
-        }
-
-    }
-
     public sealed class HalconScriptDebugWindow : Window
     {
         private static readonly string[] InterfaceGroups = { "图形输入", "图形输出", "控制输入", "控制输出" };
@@ -173,7 +30,7 @@ namespace VisionFlowStudio.App
 
         public HalconScriptDebugWindow(MainViewModel vm, FlowNodeViewModel node, string path)
         {
-            _vm = vm; _node = node; _path = Path.GetFullPath(path ?? string.Empty);
+            _vm = vm; _node = node; _path = Path.GetFullPath(_vm.ResolveVisionProgramPath(path));
             if (!File.Exists(_path)) throw new FileNotFoundException("找不到 HALCON Procedure", _path);
             Title = "HALCON HDVP 脚本调试 - " + Path.GetFileName(_path); Width = 1180; Height = 780; MinWidth = 820; MinHeight = 560; WindowStartupLocation = WindowStartupLocation.CenterOwner;
             var root = new DockPanel(); var top = new DockPanel { Margin = new Thickness(8) };
@@ -223,7 +80,7 @@ namespace VisionFlowStudio.App
                 if (_interface == null) { _interface = new XElement("interface"); _procedure.AddFirst(_interface); }
                 _body = _procedure.Element("body");
                 if (_body == null) throw new InvalidDataException("HDVP 中找不到 procedure/body 节点");
-                _editor.Text = string.Join(Environment.NewLine, _body.Elements("l").Select(x => x.Value));
+                _editor.Text = HalconScriptBodyCodec.Read(_body);
                 LoadInterfaceParameters();
                 _status.Text = "已载入过程 " + (string)_procedure.Attribute("name") + "：" + _path;
             }
@@ -236,8 +93,7 @@ namespace VisionFlowStudio.App
             {
                 if (_document == null || _body == null || _interface == null) throw new InvalidOperationException("HDVP 尚未正确载入");
                 ValidateInterfaceParameters();
-                _body.Elements("l").Remove();
-                foreach (var line in _editor.Text.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.None)) _body.Add(new XElement("l", line));
+                HalconScriptBodyCodec.Write(_body, _editor.Text);
                 SaveInterfaceParameters();
                 var settings = new XmlWriterSettings { Encoding = new UTF8Encoding(false), Indent = false, NewLineHandling = NewLineHandling.None };
                 using (var writer = XmlWriter.Create(_path, settings)) _document.Save(writer);

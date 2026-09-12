@@ -2,9 +2,30 @@
  <Grid>
   <Border x:Name="Viewport" ClipToBounds="True" Background="#0B1120" MouseWheel="Viewport_MouseWheel" MouseLeftButtonDown="Viewport_MouseLeftButtonDown" MouseLeftButtonUp="Viewport_MouseLeftButtonUp" MouseMove="Viewport_MouseMove" MouseLeave="Viewport_MouseLeave" SizeChanged="Viewport_SizeChanged">
    <Canvas x:Name="ImageCanvas" ClipToBounds="True">
-    <Image x:Name="ImageElement" Source="{Binding Source, RelativeSource={RelativeSource AncestorType=UserControl}}" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="NearestNeighbor">
-     <Image.RenderTransform><ScaleTransform x:Name="Scale" ScaleX="1" ScaleY="1"/></Image.RenderTransform>
-    </Image>
+    <Grid x:Name="Scene" HorizontalAlignment="Left" VerticalAlignment="Top">
+     <Grid.RenderTransform><ScaleTransform x:Name="Scale" ScaleX="1" ScaleY="1"/></Grid.RenderTransform>
+     <Image x:Name="ImageElement" Source="{Binding Source, RelativeSource={RelativeSource AncestorType=UserControl}}" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+     <ItemsControl ItemsSource="{Binding Detections, RelativeSource={RelativeSource AncestorType=UserControl}}" IsHitTestVisible="False">
+      <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+      <ItemsControl.ItemContainerStyle>
+       <Style TargetType="ContentPresenter">
+        <Setter Property="Canvas.Left" Value="{Binding X}"/><Setter Property="Canvas.Top" Value="{Binding Y}"/>
+       </Style>
+      </ItemsControl.ItemContainerStyle>
+      <ItemsControl.ItemTemplate>
+       <DataTemplate>
+        <Grid Width="{Binding Width}" Height="{Binding Height}">
+         <Rectangle Stroke="#FFFF3B30" StrokeThickness="2" Fill="#18FF3B30"/>
+         <Border HorizontalAlignment="Left" VerticalAlignment="Top" Background="#E6B91C1C" Padding="4,2" CornerRadius="2">
+          <Border.RenderTransform><TranslateTransform Y="-22"/></Border.RenderTransform>
+          <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding ClassName}" Foreground="White" FontWeight="SemiBold"/><TextBlock Text="{Binding Score, StringFormat={}{0:0.000}}" Foreground="White" Margin="6,0,0,0"/></StackPanel>
+         </Border>
+        </Grid>
+       </DataTemplate>
+     </ItemsControl.ItemTemplate>
+     </ItemsControl>
+     <Canvas x:Name="TaskOverlay" IsHitTestVisible="False"/>
+    </Grid>
    </Canvas>
   </Border>
   <Border VerticalAlignment="Bottom" HorizontalAlignment="Left" Background="#CC0F172A" CornerRadius="4" Padding="9,5" Margin="8" IsHitTestVisible="False">

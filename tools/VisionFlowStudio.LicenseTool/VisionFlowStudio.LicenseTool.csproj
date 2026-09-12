@@ -9,6 +9,7 @@
     <Prefer32Bit>false</Prefer32Bit>
     <AssemblyName>VisionFlowStudio.LicenseTool</AssemblyName>
     <RootNamespace>VisionFlowStudio.LicenseTool</RootNamespace>
+    <ApplicationIcon>..\..\src\VisionFlowStudio.Trainer\Application.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\VisionFlowStudio.Licensing\VisionFlowStudio.Licensing.csproj" />

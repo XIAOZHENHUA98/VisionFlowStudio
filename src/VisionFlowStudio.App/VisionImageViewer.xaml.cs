@@ -3,14 +3,24 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using VisionFlowStudio.Core;
 
 namespace VisionFlowStudio.App
 {
     public partial class VisionImageViewer : UserControl
     {
         public static readonly DependencyProperty SourceProperty = DependencyProperty.Register("Source", typeof(BitmapSource), typeof(VisionImageViewer), new PropertyMetadata(null, OnSourceChanged));
+        public static readonly DependencyProperty DetectionsProperty = DependencyProperty.Register("Detections", typeof(IEnumerable), typeof(VisionImageViewer), new PropertyMetadata(null));
+        public static readonly DependencyProperty OverlaysProperty = DependencyProperty.Register("Overlays", typeof(IEnumerable), typeof(VisionImageViewer), new PropertyMetadata(null, OnOverlaysChanged));
         private bool _dragging; private bool _fitMode = true; private Point _dragStart; private double _offsetX; private double _offsetY; private double _startX; private double _startY;
         public BitmapSource Source { get { return (BitmapSource)GetValue(SourceProperty); } set { SetValue(SourceProperty, value); } }
+        public IEnumerable Detections { get { return (IEnumerable)GetValue(DetectionsProperty); } set { SetValue(DetectionsProperty, value); } }
+        public IEnumerable Overlays { get { return (IEnumerable)GetValue(OverlaysProperty); } set { SetValue(OverlaysProperty, value); } }
         public VisionImageViewer() { InitializeComponent(); }
         private static void OnSourceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
@@ -24,7 +34,68 @@ namespace VisionFlowStudio.App
             // correct regardless of the file's DPI metadata.
             viewer.ImageElement.Width = source == null ? double.NaN : source.PixelWidth;
             viewer.ImageElement.Height = source == null ? double.NaN : source.PixelHeight;
+            viewer.Scene.Width = source == null ? double.NaN : source.PixelWidth;
+            viewer.Scene.Height = source == null ? double.NaN : source.PixelHeight;
+            viewer.RedrawTaskOverlays();
             viewer.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(viewer.Fit));
+        }
+        private static void OnOverlaysChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            ((VisionImageViewer)d).RedrawTaskOverlays();
+        }
+
+        private void RedrawTaskOverlays()
+        {
+            if (TaskOverlay == null) return;
+            TaskOverlay.Children.Clear();
+            var overlays = Overlays == null ? new List<VisionOverlay>() : Overlays.Cast<object>().OfType<VisionOverlay>().ToList();
+            foreach (var overlay in overlays.Where(x => !string.Equals(x.Kind, "Box", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (string.Equals(overlay.Kind, "Classification", StringComparison.OrdinalIgnoreCase))
+                {
+                    var label = BuildLabel(overlay.Label, overlay.Score, Brushes.DarkCyan);
+                    Canvas.SetLeft(label, 12); Canvas.SetTop(label, 12); TaskOverlay.Children.Add(label);
+                    continue;
+                }
+                if (string.Equals(overlay.Kind, "Pose", StringComparison.OrdinalIgnoreCase))
+                {
+                    var box = new Rectangle { Width = overlay.Width, Height = overlay.Height, Stroke = Brushes.DeepSkyBlue, StrokeThickness = 2, Fill = new SolidColorBrush(Color.FromArgb(20, 0, 191, 255)) };
+                    Canvas.SetLeft(box, overlay.X); Canvas.SetTop(box, overlay.Y); TaskOverlay.Children.Add(box);
+                    AddOverlayLabel(overlay, overlay.X, overlay.Y, Brushes.DarkBlue);
+                    foreach (var point in (overlay.Points ?? new List<VisionPointResult>()).Where(x => x.Visible))
+                    {
+                        var dot = new Ellipse { Width = 7, Height = 7, Fill = Brushes.Lime, Stroke = Brushes.Black, StrokeThickness = 1 };
+                        Canvas.SetLeft(dot, point.X - 3.5); Canvas.SetTop(dot, point.Y - 3.5); TaskOverlay.Children.Add(dot);
+                    }
+                    continue;
+                }
+                var visiblePoints = (overlay.Points ?? new List<VisionPointResult>()).Where(x => x.Visible).ToList();
+                if (visiblePoints.Count < 2) continue;
+                var polygon = new Polygon
+                {
+                    Stroke = string.Equals(overlay.Kind, "OBB", StringComparison.OrdinalIgnoreCase) ? Brushes.Orange : Brushes.LimeGreen,
+                    StrokeThickness = 2,
+                    Fill = new SolidColorBrush(Color.FromArgb(32, 50, 205, 50)),
+                    Points = new PointCollection(visiblePoints.Select(x => new Point(x.X, x.Y)))
+                };
+                TaskOverlay.Children.Add(polygon);
+                AddOverlayLabel(overlay, visiblePoints.Min(x => x.X), visiblePoints.Min(x => x.Y), Brushes.DarkGreen);
+            }
+        }
+
+        private void AddOverlayLabel(VisionOverlay overlay, double x, double y, Brush background)
+        {
+            var label = BuildLabel(overlay.Label, overlay.Score, background);
+            Canvas.SetLeft(label, x); Canvas.SetTop(label, Math.Max(0, y - 24)); TaskOverlay.Children.Add(label);
+        }
+
+        private static Border BuildLabel(string name, float score, Brush background)
+        {
+            return new Border
+            {
+                Background = background, Padding = new Thickness(5, 2, 5, 2), CornerRadius = new CornerRadius(2),
+                Child = new TextBlock { Text = string.Format("{0} {1:0.000}", name, score), Foreground = Brushes.White, FontWeight = FontWeights.SemiBold }
+            };
         }
         private void Viewport_SizeChanged(object sender, SizeChangedEventArgs e)
         {
@@ -66,7 +137,7 @@ namespace VisionFlowStudio.App
 
         private void SetOffset(double x, double y)
         {
-            _offsetX = x; _offsetY = y; Canvas.SetLeft(ImageElement, x); Canvas.SetTop(ImageElement, y);
+            _offsetX = x; _offsetY = y; Canvas.SetLeft(Scene, x); Canvas.SetTop(Scene, y);
         }
     }
 }

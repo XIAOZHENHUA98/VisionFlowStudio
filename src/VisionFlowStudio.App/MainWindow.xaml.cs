@@ -1,13 +1,18 @@
 ﻿using Microsoft.Win32;
 using System;
+using System.ComponentModel;
 using System.IO;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Threading;
 using VisionFlowStudio.Licensing;
+using VisionFlowStudio.Core;
+using WinForms = System.Windows.Forms;
 
 namespace VisionFlowStudio.App
 {
@@ -23,32 +28,71 @@ namespace VisionFlowStudio.App
         private readonly DispatcherTimer _autoSaveTimer;
         private string _projectPassword = string.Empty;
         private bool _autoSaveInProgress;
+        private RuntimeDashboardWindow _runtimeDashboardWindow;
+        private RuntimeDashboardDesignerWindow _runtimeDesignerWindow;
+        private bool _exitConfirmed;
 
         public MainWindow(MainViewModel viewModel)
         {
             InitializeComponent();
             _viewModel = viewModel;
             DataContext = viewModel;
+            _viewModel.ConfigureProjectSwitching(delegate { return _projectPassword; });
+            _viewModel.DeleteNodeConfirmation = ConfirmDeleteNode;
+            RegisterKeyboardShortcuts();
+            Closing += MainWindow_Closing;
             _autoSaveTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
             {
                 Interval = TimeSpan.FromMinutes(5)
             };
             _autoSaveTimer.Tick += AutoSaveTimer_Tick;
             Loaded += delegate { ApplyAutoSaveSettings(ApplicationSettingsStore.Load()); };
-            Closed += delegate { _autoSaveTimer.Stop(); };
+            Closed += delegate { _autoSaveTimer.Stop(); _viewModel.DeleteNodeConfirmation = null; };
+        }
+
+        private void RegisterKeyboardShortcuts()
+        {
+            AddKeyboardShortcut(Key.N, ModifierKeys.Control, NewProject_Click);
+            AddKeyboardShortcut(Key.O, ModifierKeys.Control, OpenProject_Click);
+            AddKeyboardShortcut(Key.S, ModifierKeys.Control, SaveProject_Click);
+            AddKeyboardShortcut(Key.N, ModifierKeys.Control | ModifierKeys.Shift, NewFlow_Click);
+            AddKeyboardShortcut(Key.O, ModifierKeys.Control | ModifierKeys.Shift, OpenFlow_Click);
+            AddKeyboardShortcut(Key.S, ModifierKeys.Control | ModifierKeys.Shift, SaveFlow_Click);
+            InputBindings.Add(new KeyBinding(_viewModel.UndoDeleteNodeCommand, new KeyGesture(Key.Z, ModifierKeys.Control)));
+            AddKeyboardShortcut(Key.F5, ModifierKeys.None, OpenRuntimeDashboard_Click);
+            AddKeyboardShortcut(Key.F1, ModifierKeys.None, HelpContents_Click);
+        }
+
+        private void AddKeyboardShortcut(Key key, ModifierKeys modifiers, RoutedEventHandler handler)
+        {
+            var command = new RelayCommand(delegate { handler(this, new RoutedEventArgs()); });
+            InputBindings.Add(new KeyBinding(command, new KeyGesture(key, modifiers)));
         }
 
         internal void SetProjectPassword(string password) { _projectPassword = password ?? string.Empty; }
 
+        internal void ApplyAutomaticProjectLoadActions(ApplicationSettings settings)
+        {
+            if (settings == null) return;
+
+            if (settings.AutoStartCommunicationTriggerAfterProjectLoad &&
+                !_viewModel.IsCommunicationTriggerRunning &&
+                _viewModel.RunCommunicationTriggerCommand.CanExecute(null))
+            {
+                _viewModel.ReportApplicationLog("INFO", "自动加载方案完成，正在启动通讯触发。");
+                _viewModel.RunCommunicationTriggerCommand.Execute(null);
+            }
+
+            if (settings.AutoEnterProductionAfterProjectLoad)
+            {
+                _viewModel.ReportApplicationLog("INFO", "自动加载方案完成，正在进入生产运行界面。");
+                OpenRuntimeDashboard(settings);
+            }
+        }
+
         private void BrowseSolution_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new OpenFileDialog
-            {
-                Filter = "VisionMaster Solution (*.sol)|*.sol|所有文件 (*.*)|*.*",
-                CheckFileExists = true
-            };
-            if (dialog.ShowDialog(this) == true)
-                _viewModel.SolutionPath = dialog.FileName;
+            BrowseVisionProgramFile("VisionMaster Solution (*.sol)|*.sol|所有文件 (*.*)|*.*", x => _viewModel.SolutionPath = x);
         }
 
         private void BrowseImage_Click(object sender, RoutedEventArgs e)
@@ -140,6 +184,19 @@ namespace VisionFlowStudio.App
             _viewModel.AddHalconNode();
         }
 
+        private void AddYoloNode_Click(object sender, RoutedEventArgs e)
+        {
+            _viewModel.AddNode("YoloDetectionNode");
+        }
+
+        private void AddYoloTaskNode_Click(object sender, RoutedEventArgs e)
+        {
+            var item = sender as MenuItem;
+            var nodeType = item == null ? string.Empty : Convert.ToString(item.Tag);
+            if (!MainViewModel.IsYoloNodeType(nodeType)) return;
+            _viewModel.AddNode(nodeType);
+        }
+
         private void AddScriptNode_Click(object sender, RoutedEventArgs e)
         {
             _viewModel.AddNode("CSharpScriptNode");
@@ -183,16 +240,70 @@ namespace VisionFlowStudio.App
 
         private void BrowseVpp_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new OpenFileDialog { Filter = "VisionPro ToolBlock (*.vpp)|*.vpp|所有文件 (*.*)|*.*", CheckFileExists = true };
-            if (dialog.ShowDialog(this) == true)
-                _viewModel.VisionProToolBlockPath = dialog.FileName;
+            BrowseVisionProgramFile("VisionPro ToolBlock (*.vpp)|*.vpp|所有文件 (*.*)|*.*", x => _viewModel.VisionProToolBlockPath = x);
         }
 
         private void BrowseHalconProcedure_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new OpenFileDialog { Filter = "HALCON Procedure (*.hdvp)|*.hdvp|HDevelop Program (*.hdev)|*.hdev|所有文件 (*.*)|*.*", CheckFileExists = true };
+            BrowseVisionProgramFile("HALCON Procedure (*.hdvp)|*.hdvp|HDevelop Program (*.hdev)|*.hdev|所有文件 (*.*)|*.*", x => _viewModel.HalconProcedurePath = x);
+        }
+
+        private void BrowseVisionProgramFile(string filter, Action<string> assign)
+        {
+            var directory = _viewModel.ActiveVisionProgramDirectory; Directory.CreateDirectory(directory);
+            var dialog = new OpenFileDialog { Filter = filter, CheckFileExists = true, InitialDirectory = directory };
+            if (dialog.ShowDialog(this) != true) return;
+            string storedPath;
+            if (!_viewModel.TryStoreVisionProgramPath(dialog.FileName, out storedPath))
+            {
+                MessageBox.Show(this, "视觉工程及其标定、模型等相关文件必须放在当前型号目录：\n" + directory, "视觉工程目录", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            assign(storedPath);
+        }
+
+        private void BrowseYoloModel_Click(object sender, RoutedEventArgs e)
+        {
+            var node = _viewModel.SelectedNode;
+            if (node == null || !MainViewModel.IsYoloNodeType(node.NodeType))
+            {
+                MessageBox.Show(this, "请先选择一个 YOLO 节点。", "YOLO模型", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var dialog = new OpenFileDialog { Filter = "ONNX模型 (*.onnx)|*.onnx|所有文件 (*.*)|*.*", CheckFileExists = true };
+            if (dialog.ShowDialog(this) == true) node.YoloModelPath = dialog.FileName;
+        }
+
+        private void BrowseYoloImage_Click(object sender, RoutedEventArgs e)
+        {
+            var node = _viewModel.SelectedNode;
+            if (node == null || !MainViewModel.IsYoloNodeType(node.NodeType)) return;
+            var dialog = new OpenFileDialog { Filter = "图像文件|*.bmp;*.png;*.jpg;*.jpeg;*.tif;*.tiff|所有文件 (*.*)|*.*", CheckFileExists = true };
             if (dialog.ShowDialog(this) == true)
-                _viewModel.HalconProcedurePath = dialog.FileName;
+            {
+                node.YoloImageInputMode = "SingleFile";
+                node.YoloImagePath = dialog.FileName;
+                _viewModel.ShowYoloImagePreview(dialog.FileName);
+            }
+        }
+
+        private void BrowseYoloFolder_Click(object sender, RoutedEventArgs e)
+        {
+            var node = _viewModel.SelectedNode;
+            if (node == null || !MainViewModel.IsYoloNodeType(node.NodeType)) return;
+            using (var dialog = new WinForms.FolderBrowserDialog { Description = "选择需要依次检测的图像文件夹", ShowNewFolderButton = false })
+            {
+                if (Directory.Exists(node.YoloImageFolder)) dialog.SelectedPath = node.YoloImageFolder;
+                if (dialog.ShowDialog() != WinForms.DialogResult.OK) return;
+                node.YoloImageInputMode = "FolderSequence";
+                node.YoloImageFolder = dialog.SelectedPath;
+                _viewModel.ResetYoloFolderSequence(node);
+            }
+        }
+
+        private void ResetYoloFolderSequence_Click(object sender, RoutedEventArgs e)
+        {
+            _viewModel.ResetYoloFolderSequence(_viewModel.SelectedNode);
         }
 
         private void ProjectSettings_Click(object sender, RoutedEventArgs e)
@@ -235,17 +346,140 @@ namespace VisionFlowStudio.App
         }
 
         private void ProjectManagement_Click(object sender, RoutedEventArgs e) { new ProjectManagementWindow(_viewModel) { Owner = this }.ShowDialog(); }
-        private void CameraManager_Click(object sender, RoutedEventArgs e) { new CameraManagerWindow(_viewModel) { Owner = this }.ShowDialog(); }
+        private void ProjectModeManagement_Click(object sender, RoutedEventArgs e) { new ProjectModeManagerWindow(_viewModel) { Owner = this }.ShowDialog(); }
+        private void CameraManager_Click(object sender, RoutedEventArgs e) { OpenCameraManager(null); }
+        private void OpenCameraManager(VisionFlowStudio.Core.CameraDefinition camera)
+        {
+            if (camera != null)
+            {
+                var station = _viewModel.Stations.FirstOrDefault(x => string.Equals(x.Name, camera.StationName, StringComparison.OrdinalIgnoreCase));
+                if (station != null && !string.Equals(_viewModel.StationName, station.Name, StringComparison.OrdinalIgnoreCase)) _viewModel.ActivateStation(station);
+            }
+            new CameraManagerWindow(_viewModel, camera) { Owner = this }.ShowDialog();
+        }
+        private void LightControllerManager_Click(object sender, RoutedEventArgs e) { OpenLightControllerManager(null); }
+        private void OpenLightControllerManager(VisionFlowStudio.Core.LightControllerDefinition light)
+        {
+            if (light != null)
+            {
+                var station = _viewModel.Stations.FirstOrDefault(x => string.Equals(x.Name, light.StationName, StringComparison.OrdinalIgnoreCase));
+                if (station != null && !string.Equals(_viewModel.StationName, station.Name, StringComparison.OrdinalIgnoreCase)) _viewModel.ActivateStation(station);
+            }
+            new LightControllerManagerWindow(_viewModel, light) { Owner = this }.ShowDialog();
+        }
         private void CommunicationManager_Click(object sender, RoutedEventArgs e) { new CommunicationManagerWindow(_viewModel) { Owner = this }.ShowDialog(); }
+        private void OpenAnnotationTool_Click(object sender, RoutedEventArgs e)
+        {
+            var node = _viewModel.SelectedNode;
+            var task = node != null && MainViewModel.IsYoloNodeType(node.NodeType) ? node.Get("TaskType", YoloTaskTypes.Detection) : YoloTaskTypes.Detection;
+            new DatasetAnnotationWindow(task) { Owner = this }.ShowDialog();
+        }
+
+        private void OpenTrainingCenter_Click(object sender, RoutedEventArgs e)
+        {
+            var trainerPath = ResolveTrainerPath();
+            if (!File.Exists(trainerPath))
+            {
+                MessageBox.Show(this, "模型训练中心未找到，请重新编译或安装完整的VisionFlow Studio。\n" + trainerPath, "模型训练中心", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var selectedYolo = _viewModel.SelectedNode != null && MainViewModel.IsYoloNodeType(_viewModel.SelectedNode.NodeType) ? _viewModel.SelectedNode : null;
+            var resultFile = Path.Combine(Path.GetTempPath(), "VisionFlowTrainer-" + Guid.NewGuid().ToString("N") + ".result");
+            var arguments = "--result-file " + QuoteArgument(resultFile);
+            var task = selectedYolo == null ? YoloTaskTypes.Detection : selectedYolo.Get("TaskType", YoloTaskTypes.Detection);
+            arguments += " --task " + QuoteArgument(task);
+            var dataset = FindYoloDataset(selectedYolo == null ? string.Empty : selectedYolo.YoloImageFolder, task);
+            if (!string.IsNullOrWhiteSpace(dataset)) arguments += " --dataset " + QuoteArgument(dataset);
+            var process = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = trainerPath,
+                    Arguments = arguments,
+                    WorkingDirectory = Path.GetDirectoryName(trainerPath),
+                    UseShellExecute = true
+                },
+                EnableRaisingEvents = true
+            };
+            process.Exited += delegate
+            {
+                Dispatcher.BeginInvoke(new Action(() => ImportTrainerResult(selectedYolo, resultFile)));
+                process.Dispose();
+            };
+            try
+            {
+                process.Start();
+                _viewModel.ReportApplicationLog("TRAIN", selectedYolo == null ? "已打开VisionFlow模型训练中心。" : "已为YOLO节点打开模型训练中心，完成并返回后将自动回填ONNX模型。");
+            }
+            catch (Exception ex)
+            {
+                process.Dispose();
+                MessageBox.Show(this, "无法启动模型训练中心：" + ex.Message, "模型训练中心", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void ImportTrainerResult(FlowNodeViewModel targetNode, string resultFile)
+        {
+            try
+            {
+                if (!File.Exists(resultFile)) return;
+                var modelPath = File.ReadAllText(resultFile).Trim();
+                if (targetNode == null || !_viewModel.FlowSteps.Contains(targetNode) || !File.Exists(modelPath)) return;
+                targetNode.YoloModelPath = modelPath;
+                _viewModel.ReportApplicationLog("TRAIN", "训练模型已自动导入YOLO节点：" + modelPath);
+                MessageBox.Show(this, "训练模型已自动导入当前YOLO节点：\n" + modelPath, "模型训练完成", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex) { _viewModel.ReportApplicationLog("WARN", "读取训练结果失败：" + ex.Message); }
+            finally
+            {
+                try { if (File.Exists(resultFile)) File.Delete(resultFile); } catch { }
+            }
+        }
+
+        private static string ResolveTrainerPath()
+        {
+            var deployed = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Trainer", "VisionFlowStudio.Trainer.exe");
+            if (File.Exists(deployed)) return deployed;
+            var outputDirectory = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
+            var configuration = outputDirectory.Parent == null ? "Debug" : outputDirectory.Parent.Name;
+            return Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "..", "..", "VisionFlowStudio.Trainer", "bin", "x64", configuration, "net48", "VisionFlowStudio.Trainer.exe"));
+        }
+
+        private static string FindYoloDataset(string folder, string task)
+        {
+            if (string.IsNullOrWhiteSpace(folder)) return string.Empty;
+            var current = new DirectoryInfo(folder);
+            for (var level = 0; current != null && level < 3; level++, current = current.Parent)
+            {
+                if (YoloTaskTypes.Normalize(task) == YoloTaskTypes.Classification &&
+                    Directory.Exists(Path.Combine(current.FullName, "train")) && Directory.Exists(Path.Combine(current.FullName, "val"))) return current.FullName;
+                foreach (var name in new[] { "data.yaml", "data.yml" })
+                {
+                    var candidate = Path.Combine(current.FullName, name);
+                    if (File.Exists(candidate)) return candidate;
+                }
+            }
+            return string.Empty;
+        }
+
+        private static string QuoteArgument(string value) { return "\"" + (value ?? string.Empty).Replace("\"", "\\\"") + "\""; }
         private void SystemSettings_Click(object sender, RoutedEventArgs e)
         {
             var settings = ApplicationSettingsStore.Load();
+            if (settings.RuntimeAccessControlEnabled && settings.HasConfiguredRuntimeAccess)
+            {
+                RuntimeAccessRole grantedRole;
+                if (!RuntimeAccessDialog.Authenticate(this, settings, RuntimeAccessRole.Administrator,
+                    "修改系统与权限设置需要管理员身份验证。", out grantedRole)) return;
+            }
             var dialog = new SystemSettingsWindow(settings) { Owner = this };
             if (dialog.ShowDialog() != true) return;
+            var configuredProjectPassword = settings.GetProjectPassword();
+            if (!string.IsNullOrEmpty(configuredProjectPassword)) _projectPassword = configuredProjectPassword;
             ApplyAutoSaveSettings(settings);
             if (settings.StartMaximized) WindowState = WindowState.Maximized;
         }
-
         private void ApplyAutoSaveSettings(ApplicationSettings settings)
         {
             _autoSaveTimer.Stop();
@@ -282,6 +516,52 @@ namespace VisionFlowStudio.App
             new ImageDocumentWindow(document) { Owner = this }.Show();
         }
 
+        private void OpenRuntimeDesigner_Click(object sender, RoutedEventArgs e)
+        {
+            if (_runtimeDesignerWindow != null && _runtimeDesignerWindow.IsLoaded)
+            {
+                _runtimeDesignerWindow.Activate();
+                return;
+            }
+
+            _runtimeDesignerWindow = new RuntimeDashboardDesignerWindow(_viewModel) { Owner = this };
+            _runtimeDesignerWindow.Closed += delegate { _runtimeDesignerWindow = null; };
+            _runtimeDesignerWindow.Show();
+        }
+
+        private void OpenRuntimeDashboard_Click(object sender, RoutedEventArgs e)
+        {
+            OpenRuntimeDashboard(null);
+        }
+
+        private void OpenRuntimeDashboard(ApplicationSettings settings)
+        {
+            if (_runtimeDashboardWindow != null && _runtimeDashboardWindow.IsLoaded)
+            {
+                _runtimeDashboardWindow.Activate();
+                return;
+            }
+
+            settings = settings ?? ApplicationSettingsStore.Load();
+            if (settings.RuntimeAccessControlEnabled && !settings.HasRuntimePassword(RuntimeAccessRole.Administrator))
+            {
+                MessageBox.Show(this, "生产权限管理已启用，但尚未设置管理员密码。请先在系统设置的“权限设置”中完成配置。", "权限配置不完整", MessageBoxButton.OK, MessageBoxImage.Warning);
+                var settingsDialog = new SystemSettingsWindow(settings) { Owner = this };
+                if (settingsDialog.ShowDialog() == true) ApplyAutoSaveSettings(settings);
+                return;
+            }
+
+            _runtimeDashboardWindow = new RuntimeDashboardWindow(_viewModel, settings);
+            _runtimeDashboardWindow.Closed += delegate
+            {
+                _runtimeDashboardWindow = null;
+                if (!IsVisible) Show();
+                if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                Activate();
+            };
+            Hide();
+            _runtimeDashboardWindow.Show();
+        }
         private void ImageDocumentItem_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
             var item = sender as FrameworkElement;
@@ -305,7 +585,8 @@ namespace VisionFlowStudio.App
                     _viewModel.ActivateStation(node.Model as VisionFlowStudio.Core.StationDefinition); WorkspaceTabs.SelectedItem = FlowEditorTab; break;
                 case "StationRecipe":
                 case "StationFlow": _viewModel.ActivateStationRecipe(node.Model as VisionFlowStudio.Core.StationRecipeFlowDefinition); WorkspaceTabs.SelectedItem = FlowEditorTab; break;
-                case "Camera": CameraManager_Click(sender, e); break;
+                case "Camera": OpenCameraManager(node.Model as VisionFlowStudio.Core.CameraDefinition); break;
+                case "LightController": OpenLightControllerManager(node.Model as VisionFlowStudio.Core.LightControllerDefinition); break;
                 case "Communications":
                 case "Communication": CommunicationManager_Click(sender, e); break;
             }
@@ -314,32 +595,90 @@ namespace VisionFlowStudio.App
 
         private void ProjectTreeItem_PreviewMouseRightButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
-            var item = sender as TreeViewItem ?? FindVisualParent<TreeViewItem>(e.OriginalSource as DependencyObject);
+            // Preview events also pass through ancestor TreeViewItems. Always use
+            // the deepest item under the mouse, otherwise a flow click is mistaken
+            // for its parent station and only the station menu is shown.
+            var item = FindVisualParent<TreeViewItem>(e.OriginalSource as DependencyObject) ?? sender as TreeViewItem;
             if (item == null) return;
             item.IsSelected = true;
             item.Focus();
             var node = item.DataContext as ProjectTreeNodeViewModel;
-            if (node == null || !string.Equals(node.Kind, "StationFlow", StringComparison.OrdinalIgnoreCase))
+            if (node == null)
             {
                 item.ContextMenu = null;
                 return;
             }
 
             var menu = new ContextMenu { PlacementTarget = item };
-            menu.Items.Add(CreateFlowMenuItem("保存", ProjectTreeFlowSave_Click));
-            menu.Items.Add(CreateFlowMenuItem("重命名", ProjectTreeFlowRename_Click));
-            menu.Items.Add(new Separator());
-            menu.Items.Add(CreateFlowMenuItem("删除", ProjectTreeFlowDelete_Click));
+            if (string.Equals(node.Kind, "StationFlow", StringComparison.OrdinalIgnoreCase))
+            {
+                menu.Items.Add(CreateContextMenuItem("保存", ProjectTreeFlowSave_Click));
+                menu.Items.Add(CreateContextMenuItem("重命名", ProjectTreeFlowRename_Click));
+                menu.Items.Add(CreateContextMenuItem("复制", ProjectTreeFlowCopy_Click));
+                menu.Items.Add(new Separator());
+                menu.Items.Add(CreateContextMenuItem("删除", ProjectTreeFlowDelete_Click));
+            }
+            else if (string.Equals(node.Kind, "Station", StringComparison.OrdinalIgnoreCase))
+            {
+                menu.Items.Add(CreateContextMenuItem("重命名", ProjectTreeStationRename_Click));
+                menu.Items.Add(CreateContextMenuItem("复制", ProjectTreeStationCopy_Click));
+                menu.Items.Add(new Separator());
+                menu.Items.Add(CreateContextMenuItem("删除", ProjectTreeStationDelete_Click));
+            }
+            else if (string.Equals(node.Kind, "Recipe", StringComparison.OrdinalIgnoreCase) || string.Equals(node.Kind, "StationRecipe", StringComparison.OrdinalIgnoreCase))
+            {
+                menu.Items.Add(CreateContextMenuItem("重命名", ProjectTreeRecipeRename_Click));
+            }
+            else
+            {
+                item.ContextMenu = null;
+                return;
+            }
             item.ContextMenu = menu;
             menu.IsOpen = true;
             e.Handled = true;
         }
 
-        private static MenuItem CreateFlowMenuItem(string header, RoutedEventHandler click)
+        private static MenuItem CreateContextMenuItem(string header, RoutedEventHandler click, bool enabled = true)
         {
-            var item = new MenuItem { Header = header };
+            var item = new MenuItem { Header = LocalizationService.T(header), IsEnabled = enabled };
             item.Click += click;
             return item;
+        }
+
+        private void FlowGrid_MouseRightButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (FindVisualParent<DataGridRow>(e.OriginalSource as DependencyObject) != null) return;
+            var menu = new ContextMenu { PlacementTarget = FlowGrid };
+            menu.Items.Add(CreateContextMenuItem("粘贴节点", FlowGridPasteNode_Click, _viewModel.CanPasteNode));
+            FlowGrid.ContextMenu = menu;
+            menu.IsOpen = true;
+            e.Handled = true;
+        }
+
+        private void FlowGridPasteNode_Click(object sender, RoutedEventArgs e)
+        {
+            _viewModel.PasteNode();
+        }
+
+        private void ProjectTree_MouseRightButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (FindVisualParent<TreeViewItem>(e.OriginalSource as DependencyObject) != null) return;
+            var kind = _viewModel.ProjectStructureClipboardKind;
+            var header = string.Equals(kind, "Station", StringComparison.OrdinalIgnoreCase)
+                ? "粘贴工站"
+                : string.Equals(kind, "Flow", StringComparison.OrdinalIgnoreCase) ? "粘贴流程到当前工站/型号" : "粘贴（剪贴板为空）";
+            var menu = new ContextMenu { PlacementTarget = ProjectTree };
+            menu.Items.Add(CreateContextMenuItem(header, ProjectTreePaste_Click, _viewModel.CanPasteProjectStructure));
+            ProjectTree.ContextMenu = menu;
+            menu.IsOpen = true;
+            e.Handled = true;
+        }
+
+        private void ProjectTreePaste_Click(object sender, RoutedEventArgs e)
+        {
+            try { _viewModel.PasteProjectStructure(); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "粘贴失败", MessageBoxButton.OK, MessageBoxImage.Error); }
         }
 
         private void ProjectTreeFlowSave_Click(object sender, RoutedEventArgs e)
@@ -360,6 +699,12 @@ namespace VisionFlowStudio.App
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "重命名流程失败", MessageBoxButton.OK, MessageBoxImage.Error); }
         }
 
+        private void ProjectTreeFlowCopy_Click(object sender, RoutedEventArgs e)
+        {
+            var flow = GetSelectedStationFlow();
+            if (flow != null) _viewModel.CopyStationFlow(flow);
+        }
+
         private void ProjectTreeFlowDelete_Click(object sender, RoutedEventArgs e)
         {
             var flow = GetSelectedStationFlow();
@@ -370,25 +715,85 @@ namespace VisionFlowStudio.App
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "删除流程失败", MessageBoxButton.OK, MessageBoxImage.Error); }
         }
 
+        private void ProjectTreeStationRename_Click(object sender, RoutedEventArgs e)
+        {
+            var station = GetSelectedStation();
+            if (station == null) return;
+            var name = PromptName("重命名工站", "工站名称", station.Name, "Station_01");
+            if (string.IsNullOrWhiteSpace(name)) return;
+            try { _viewModel.RenameStation(station, name); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "重命名工站失败", MessageBoxButton.OK, MessageBoxImage.Error); }
+        }
+
+        private void ProjectTreeRecipeRename_Click(object sender, RoutedEventArgs e)
+        {
+            var recipe = GetSelectedRecipe();
+            if (recipe == null) return;
+            var name = PromptName("重命名型号", "型号名称", recipe.Name, "Model_A");
+            if (string.IsNullOrWhiteSpace(name)) return;
+            try { _viewModel.RenameRecipe(recipe, name); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "重命名型号失败", MessageBoxButton.OK, MessageBoxImage.Error); }
+        }
+
+        private void ProjectTreeStationCopy_Click(object sender, RoutedEventArgs e)
+        {
+            var station = GetSelectedStation();
+            if (station != null) _viewModel.CopyStation(station);
+        }
+
+        private void ProjectTreeStationDelete_Click(object sender, RoutedEventArgs e)
+        {
+            var station = GetSelectedStation();
+            if (station == null) return;
+            if (_viewModel.Stations.Count <= 1)
+            {
+                MessageBox.Show(this, "项目中至少需要保留一个工站。", "删除工站", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            if (MessageBox.Show(this, "确定要删除工站 " + station.Name + " 及其全部相机和流程吗？", "删除工站", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            _viewModel.RemoveStation(station);
+        }
+
         private VisionFlowStudio.Core.StationRecipeFlowDefinition GetSelectedStationFlow()
         {
             var node = ProjectTree.SelectedItem as ProjectTreeNodeViewModel;
             return node != null && string.Equals(node.Kind, "StationFlow", StringComparison.OrdinalIgnoreCase) ? node.Model as VisionFlowStudio.Core.StationRecipeFlowDefinition : null;
         }
 
+        private VisionFlowStudio.Core.StationDefinition GetSelectedStation()
+        {
+            var node = ProjectTree.SelectedItem as ProjectTreeNodeViewModel;
+            return node != null && string.Equals(node.Kind, "Station", StringComparison.OrdinalIgnoreCase) ? node.Model as VisionFlowStudio.Core.StationDefinition : null;
+        }
+
+        private VisionFlowStudio.Core.RecipeDefinition GetSelectedRecipe()
+        {
+            var node = ProjectTree.SelectedItem as ProjectTreeNodeViewModel;
+            if (node == null) return null;
+            if (string.Equals(node.Kind, "Recipe", StringComparison.OrdinalIgnoreCase)) return node.Model as VisionFlowStudio.Core.RecipeDefinition;
+            if (!string.Equals(node.Kind, "StationRecipe", StringComparison.OrdinalIgnoreCase)) return null;
+            var stationFlow = node.Model as VisionFlowStudio.Core.StationRecipeFlowDefinition;
+            return stationFlow == null ? null : _viewModel.Recipes.FirstOrDefault(x => string.Equals(x.Name, stationFlow.RecipeName, StringComparison.OrdinalIgnoreCase));
+        }
+
         private string PromptFlowName(string currentName)
         {
-            var dialog = new Window { Title = "重命名流程", Owner = this, Width = 420, Height = 165, WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize };
+            return PromptName("重命名流程", "流程名称", currentName, "MainFlow");
+        }
+
+        private string PromptName(string title, string labelText, string currentName, string defaultName)
+        {
+            var dialog = new Window { Title = LocalizationService.T(title), Owner = this, Width = 420, Height = 165, WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize };
             var root = new DockPanel { Margin = new Thickness(16) };
-            var label = new TextBlock { Text = "流程名称", Margin = new Thickness(0, 0, 0, 6) };
+            var label = new TextBlock { Text = LocalizationService.T(labelText), Margin = new Thickness(0, 0, 0, 6) };
             DockPanel.SetDock(label, Dock.Top); root.Children.Add(label);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
             var ok = new Button { Content = "确定", Width = 78, IsDefault = true };
             var cancel = new Button { Content = "取消", Width = 78, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
             buttons.Children.Add(ok); buttons.Children.Add(cancel); DockPanel.SetDock(buttons, Dock.Bottom); root.Children.Add(buttons);
-            var box = new TextBox { Text = string.IsNullOrWhiteSpace(currentName) ? "MainFlow" : currentName, MinWidth = 340 };
+            var box = new TextBox { Text = string.IsNullOrWhiteSpace(currentName) ? defaultName : currentName, MinWidth = 340 };
             root.Children.Add(box);
-            ok.Click += delegate { if (string.IsNullOrWhiteSpace(box.Text)) { MessageBox.Show(dialog, "流程名称不能为空。", "重命名流程", MessageBoxButton.OK, MessageBoxImage.Information); return; } dialog.DialogResult = true; };
+            ok.Click += delegate { if (string.IsNullOrWhiteSpace(box.Text)) { MessageBox.Show(dialog, labelText + "不能为空。", title, MessageBoxButton.OK, MessageBoxImage.Information); return; } dialog.DialogResult = true; };
             dialog.Loaded += delegate { box.Focus(); box.SelectAll(); };
             dialog.Content = root;
             return dialog.ShowDialog() == true ? box.Text.Trim() : null;
@@ -408,14 +813,15 @@ namespace VisionFlowStudio.App
         {
             var node = _viewModel.SelectedNode;
             if (node == null || node.NodeType != "VisionProToolBlockNode") { MessageBox.Show(this, "请先选择 VisionPro ToolBlock 节点。", "VisionPro 调试", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-            try
-            {
-                new VisionProDebugWindow(
-                    node.Get("ToolBlockPath", _viewModel.VisionProToolBlockPath),
-                    _viewModel.ResolveDebugImagePath(node),
-                    node.Get("ImageInputName", _viewModel.VisionProImageInputName)) { Owner = this }.ShowDialog();
-            }
-            catch (Exception ex) { MessageBox.Show(this, ex.Message, "打开 VisionPro 调试器失败", MessageBoxButton.OK, MessageBoxImage.Error); }
+            string error;
+            if (!OptionalVisionPlatformLoader.TryShowVisionProDebug(
+                this,
+                _viewModel.VisionProAdapter,
+                _viewModel.ResolveVisionProgramPath(node.Get("ToolBlockPath", _viewModel.VisionProToolBlockPath)),
+                _viewModel.ResolveDebugImagePath(node),
+                node.Get("ImageInputName", _viewModel.VisionProImageInputName),
+                out error))
+                MessageBox.Show(this, error, "打开 VisionPro 调试器失败", MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
         private void OpenVisionMasterDebug_Click(object sender, RoutedEventArgs e)
@@ -425,13 +831,19 @@ namespace VisionFlowStudio.App
             try
             {
                 _viewModel.LoadVisionMasterForDebug();
-                new VisionMasterDebugWindow(
-                    _viewModel,
-                    node,
-                    node.Get("SolutionPath", _viewModel.SolutionPath),
-                    node.Get("ProcedureName", _viewModel.SelectedProcedure),
-                    _viewModel.ResolveDebugImagePath(node),
-                    node.Get("ImageInputName", _viewModel.ImageInputName)) { Owner = this }.ShowDialog();
+                var config = new VisionMasterRunConfig
+                {
+                    SolutionPath = _viewModel.ResolveVisionProgramPath(node.Get("SolutionPath", _viewModel.SolutionPath)),
+                    SolutionPassword = node.Get("SolutionPassword", _viewModel.SolutionPassword),
+                    ProcedureName = node.Get("ProcedureName", _viewModel.SelectedProcedure),
+                    ImagePath = _viewModel.ResolveDebugImagePath(node),
+                    ImageInputName = node.Get("ImageInputName", _viewModel.ImageInputName),
+                    OkOutputName = node.Get("OkOutputName", _viewModel.OkOutputName)
+                };
+                string error;
+                if (!OptionalVisionPlatformLoader.TryShowVisionMasterDebug(this, _viewModel.VisionMasterAdapter, config, out error))
+                    MessageBox.Show(this, error, "打开 VisionMaster 调试器失败", MessageBoxButton.OK, MessageBoxImage.Error);
+                _viewModel.ReloadVisionMasterOutputChoices(node);
             }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "打开 VisionMaster 调试器失败", MessageBoxButton.OK, MessageBoxImage.Error); }
         }
@@ -440,7 +852,7 @@ namespace VisionFlowStudio.App
         {
             var node = _viewModel.SelectedNode;
             if (node == null || node.NodeType != "HalconProcedureNode") { MessageBox.Show(this, "请先选择 HALCON Procedure 节点。", "HALCON 调试", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-            try { new HalconScriptDebugWindow(_viewModel, node, node.Get("ProcedurePath", _viewModel.HalconProcedurePath)) { Owner = this }.ShowDialog(); }
+            try { new HalconScriptDebugWindow(_viewModel, node, _viewModel.ResolveVisionProgramPath(node.Get("ProcedurePath", _viewModel.HalconProcedurePath))) { Owner = this }.ShowDialog(); }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "打开 HALCON 调试器失败", MessageBoxButton.OK, MessageBoxImage.Error); }
         }
 
@@ -481,8 +893,45 @@ namespace VisionFlowStudio.App
 
         private void SaveProjectTo(string path)
         {
-            try { _viewModel.SaveProject(path, _projectPassword); }
-            catch (Exception ex) { MessageBox.Show(this, ex.Message, "保存加密方案失败", MessageBoxButton.OK, MessageBoxImage.Error); }
+            TrySaveProjectTo(path);
+        }
+
+        private bool TrySaveProjectTo(string path)
+        {
+            try
+            {
+                _viewModel.SaveProject(path, _projectPassword);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "保存加密方案失败", MessageBoxButton.OK, MessageBoxImage.Error);
+                return false;
+            }
+        }
+
+        private bool TrySaveProjectBeforeExit()
+        {
+            var path = _viewModel.CurrentProjectPath;
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                var dialog = new SaveFileDialog
+                {
+                    Filter = "加密视觉方案 (*.vfsproj)|*.vfsproj",
+                    FileName = _viewModel.ProjectName + ".vfsproj",
+                    AddExtension = true,
+                    DefaultExt = ".vfsproj"
+                };
+                if (dialog.ShowDialog(this) != true) return false;
+                path = dialog.FileName;
+            }
+            if (string.IsNullOrEmpty(_projectPassword))
+            {
+                var password = PromptProjectPassword(true);
+                if (password == null) return false;
+                _projectPassword = password;
+            }
+            return TrySaveProjectTo(path);
         }
 
         private string PromptProjectPassword(bool confirm)
@@ -559,7 +1008,7 @@ namespace VisionFlowStudio.App
 
         private void About_Click(object sender, RoutedEventArgs e)
         {
-            MessageBox.Show(this, "VisionFlow Studio\nWPF + .NET Framework 4.8 + x64\nVisionMaster 4.4 / VisionPro 7.3 / HALCON 18.11\nBasler / Hikrobot / Dahua Camera", LocalizationService.T("关于"), MessageBoxButton.OK, MessageBoxImage.Information);
+            new AboutWindow { Owner = this }.ShowDialog();
         }
 
         private void LicenseInformation_Click(object sender, RoutedEventArgs e)
@@ -580,6 +1029,31 @@ namespace VisionFlowStudio.App
                     : "状态：已激活\n客户：{0}\n版本：{1}\n有效期：{2}\n许可证 ID：{3}\n机器码：{4}",
                 license.Customer, license.Edition, expiration, license.LicenseId, MachineFingerprint.GetMachineCode());
             MessageBox.Show(this, message, LocalizationService.IsEnglish ? "License Information" : "软件授权", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private bool ConfirmDeleteNode(FlowNodeViewModel node)
+        {
+            if (node == null) return false;
+            return IndustrialConfirmDialog.ShowDeleteNode(this, node.NodeName) == IndustrialDialogResult.Primary;
+        }
+
+        private void MainWindow_Closing(object sender, CancelEventArgs e)
+        {
+            if (_exitConfirmed) return;
+            var choice = IndustrialConfirmDialog.ShowExit(this);
+            if (choice == IndustrialDialogResult.Cancel)
+            {
+                e.Cancel = true;
+                return;
+            }
+            if (choice == IndustrialDialogResult.Primary && !TrySaveProjectBeforeExit())
+            {
+                e.Cancel = true;
+                return;
+            }
+            if (_viewModel.IsBusy && _viewModel.StopCommand.CanExecute(null))
+                _viewModel.StopCommand.Execute(null);
+            _exitConfirmed = true;
         }
 
         private void Exit_Click(object sender, RoutedEventArgs e) { Close(); }

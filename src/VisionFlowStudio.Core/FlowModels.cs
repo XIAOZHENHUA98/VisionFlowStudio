@@ -110,7 +110,9 @@ namespace VisionFlowStudio.Core
         [DataMember] public List<StationDefinition> Stations { get; set; } = new List<StationDefinition>();
         [DataMember] public List<StationRecipeFlowDefinition> StationFlows { get; set; } = new List<StationRecipeFlowDefinition>();
         [DataMember] public List<CameraDefinition> Cameras { get; set; } = new List<CameraDefinition>();
+        [DataMember] public List<LightControllerDefinition> LightControllers { get; set; } = new List<LightControllerDefinition>();
         [DataMember] public List<CommunicationDefinition> Communications { get; set; } = new List<CommunicationDefinition>();
+        [DataMember] public RuntimeUiDefinition RuntimeUi { get; set; } = RuntimeUiDefaults.CreateDefault();
     }
 
     [DataContract]
@@ -161,6 +163,23 @@ namespace VisionFlowStudio.Core
         [DataMember] public double FrameRate { get; set; } = 10;
         [DataMember] public bool FrameRateEnabled { get; set; }
         [DataMember] public string UserSet { get; set; } = "UserSet1";
+        [DataMember] public string LightControllerName { get; set; } = string.Empty;
+        [DataMember] public string LightChannels { get; set; } = string.Empty;
+        [DataMember] public int LightWarmupMs { get; set; } = 300;
+        [DataMember] public bool TurnLightOffAfterGrab { get; set; } = true;
+        [DataMember] public bool Enabled { get; set; } = true;
+    }
+
+    [DataContract]
+    public sealed class LightControllerDefinition
+    {
+        [DataMember] public string Name { get; set; } = "LIGHT_01";
+        [DataMember] public string StationName { get; set; } = "Station_01";
+        [DataMember] public string ConnectionMode { get; set; } = "Ethernet";
+        [DataMember] public string Host { get; set; } = "192.168.1.100";
+        [DataMember] public int ConnectTimeoutSeconds { get; set; } = 1;
+        [DataMember] public int SerialPortNumber { get; set; } = 1;
+        [DataMember] public int BaudRate { get; set; } = 115200;
         [DataMember] public bool Enabled { get; set; } = true;
     }
 
@@ -183,6 +202,7 @@ namespace VisionFlowStudio.Core
         [DataMember] public int ConnectTimeoutMs { get; set; } = 3000;
         [DataMember] public int ReceiveTimeoutMs { get; set; } = 3000;
         [DataMember] public int HeartbeatIntervalMs { get; set; } = 1000;
+        [DataMember] public int ReconnectResultGraceMs { get; set; } = 15000;
         [DataMember] public string TextEncoding { get; set; } = "UTF-8";
         [DataMember] public string FrameMode { get; set; } = "Terminator";
         [DataMember] public int LengthPrefixBytes { get; set; } = 4;

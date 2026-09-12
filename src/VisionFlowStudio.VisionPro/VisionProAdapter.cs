@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Cognex.VisionPro;
 using Cognex.VisionPro.ToolBlock;
 using VisionFlowStudio.Core;
@@ -47,8 +48,7 @@ namespace VisionFlowStudio.VisionPro
                 {
                     if (output == null || string.IsNullOrWhiteSpace(output.Name)) continue;
                     object value = null; try { value = output.Value; } catch { }
-                    if (value is ICogImage) continue;
-                    outputs.Add(new VisionOutputDefinition { Name = output.Name, DataType = MapDataType(value) });
+                    outputs.Add(new VisionOutputDefinition { Name = output.Name, DataType = value is ICogImage ? "Image" : MapDataType(value) });
                 }
                 return outputs;
             }
@@ -80,7 +80,9 @@ namespace VisionFlowStudio.VisionPro
                     {
                         if (output == null || string.IsNullOrWhiteSpace(output.Name)) continue;
                         object value = null; try { value = output.Value; } catch { }
-                        if (IsCommunicationValue(value)) outputs[output.Name] = value;
+                        var outputImage = value as ICogImage;
+                        if (outputImage != null) outputs[output.Name] = ConvertImage(outputImage);
+                        else if (IsCommunicationValue(value)) outputs[output.Name] = value;
                     }
                     context.Set("VisionProOK", ok);
                     return new NodeRunResult
@@ -111,6 +113,33 @@ namespace VisionFlowStudio.VisionPro
             if (!type.IsArray) return false;
             var elementType = type.GetElementType();
             return elementType != null && (elementType.IsPrimitive || elementType == typeof(decimal) || elementType == typeof(string));
+        }
+
+        private static CameraFrameData ConvertImage(ICogImage image)
+        {
+            if (image == null) return null;
+            using (var source = image.ToBitmap())
+            using (var normalized = new Bitmap(source.Width, source.Height, PixelFormat.Format24bppRgb))
+            {
+                using (var graphics = Graphics.FromImage(normalized)) graphics.DrawImage(source, 0, 0, source.Width, source.Height);
+                var rectangle = new Rectangle(0, 0, normalized.Width, normalized.Height);
+                var data = normalized.LockBits(rectangle, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+                try
+                {
+                    var targetStride = normalized.Width * 3;
+                    var pixels = new byte[checked(targetStride * normalized.Height)];
+                    var sourceStride = Math.Abs(data.Stride);
+                    var row = new byte[sourceStride];
+                    for (var y = 0; y < normalized.Height; y++)
+                    {
+                        var sourceY = data.Stride < 0 ? normalized.Height - 1 - y : y;
+                        Marshal.Copy(IntPtr.Add(data.Scan0, sourceY * data.Stride), row, 0, sourceStride);
+                        Buffer.BlockCopy(row, 0, pixels, y * targetStride, targetStride);
+                    }
+                    return new CameraFrameData { Width = normalized.Width, Height = normalized.Height, Stride = targetStride, BgrPixels = pixels, Timestamp = DateTime.Now };
+                }
+                finally { normalized.UnlockBits(data); }
+            }
         }
 
         private static string MapDataType(object value)

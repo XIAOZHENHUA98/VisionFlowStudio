@@ -25,6 +25,7 @@ namespace VisionFlowStudio.LicenseTool
             Height = 720;
             MinimumSize = new Size(760, 580);
             StartPosition = FormStartPosition.CenterScreen;
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
 
             var table = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(14), ColumnCount = 3, RowCount = 8 };
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120));

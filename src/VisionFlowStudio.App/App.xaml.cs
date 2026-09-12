@@ -4,28 +4,37 @@ using System.Linq;
 using System.Security.Principal;
 using System.Threading;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-using VisionFlowStudio.VisionMaster;
-using VisionFlowStudio.VisionPro;
+using VisionFlowStudio.Core;
 using VisionFlowStudio.Halcon;
 using VisionFlowStudio.Cameras;
+using VisionFlowStudio.Lighting;
 using VisionFlowStudio.Communications;
 using VisionFlowStudio.Licensing;
+using VisionFlowStudio.DeepLearning;
 
 namespace VisionFlowStudio.App
 {
     public partial class App : Application
     {
-        private VisionMasterAdapter _visionMaster;
-        private VisionProAdapter _visionPro;
+
+        private IVisionMasterAdapter _visionMaster;
+        private IVisionProAdapter _visionPro;
         private HalconAdapter _halcon;
         private CameraRegistry _cameras;
+        private LightControllerRegistry _lights;
         private CommunicationRegistry _communications;
+        private OnnxYoloAdapter _deepLearning;
         private DispatcherTimer _licenseValidationTimer;
 
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+
+            EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
+                new RoutedEventHandler(ApplyApplicationIcon));
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             var settings = ApplicationSettingsStore.Load();
             LocalizationService.Initialize(settings.Language);
@@ -54,13 +63,14 @@ namespace VisionFlowStudio.App
             var splash = SplashThreadHost.Start();
             try
             {
-                VisionMasterRuntime.Initialize();
-                _visionMaster = new VisionMasterAdapter();
-                _visionPro = new VisionProAdapter();
+                _visionMaster = OptionalVisionPlatformLoader.CreateVisionMasterAdapter();
+                _visionPro = OptionalVisionPlatformLoader.CreateVisionProAdapter();
                 _halcon = new HalconAdapter();
                 _cameras = new CameraRegistry();
+                _lights = new LightControllerRegistry();
                 _communications = new CommunicationRegistry();
-                var viewModel = new MainViewModel(_visionMaster, _visionPro, _halcon, _cameras, _communications);
+                _deepLearning = new OnnxYoloAdapter();
+                var viewModel = new MainViewModel(_visionMaster, _visionPro, _halcon, _cameras, _communications, _deepLearning, _lights);
                 var projectPassword = settings.GetProjectPassword();
                 string autoLoadError = null;
                 var projectLoaded = false;
@@ -77,6 +87,12 @@ namespace VisionFlowStudio.App
                 ShutdownMode = ShutdownMode.OnMainWindowClose;
                 StartLicenseValidationTimer(window);
                 splash.CloseAfterMinimumDelay(900);
+                if (projectLoaded && (settings.AutoStartCommunicationTriggerAfterProjectLoad || settings.AutoEnterProductionAfterProjectLoad))
+                {
+                    window.Dispatcher.BeginInvoke(
+                        new Action(delegate { window.ApplyAutomaticProjectLoadActions(settings); }),
+                        DispatcherPriority.ApplicationIdle);
+                }
                 if (!string.IsNullOrWhiteSpace(autoLoadError))
                 {
                     var message = autoLoadError;
@@ -89,6 +105,22 @@ namespace VisionFlowStudio.App
                 MessageBox.Show("软件初始化失败：" + ex.Message, "VisionFlow Studio", MessageBoxButton.OK, MessageBoxImage.Error);
                 Shutdown(-1);
             }
+        }
+
+        private static ImageSource LoadApplicationIcon()
+        {
+            var icon = BitmapFrame.Create(
+                new Uri("pack://application:,,,/Application.ico", UriKind.Absolute),
+                BitmapCreateOptions.PreservePixelFormat,
+                BitmapCacheOption.OnLoad);
+            if (icon.CanFreeze) icon.Freeze();
+            return icon;
+        }
+
+        private static void ApplyApplicationIcon(object sender, RoutedEventArgs e)
+        {
+            var window = sender as Window;
+            if (window != null) window.Icon = LoadApplicationIcon();
         }
 
         private void StartLicenseValidationTimer(Window owner)
@@ -156,14 +188,13 @@ namespace VisionFlowStudio.App
             var stageIndex = Array.FindIndex(order, x => string.Equals(x, stage, StringComparison.OrdinalIgnoreCase));
             if (stageIndex < 0) stageIndex = order.Length - 1;
             _cameras = new CameraRegistry();
-            if (stageIndex >= 1) VisionMasterRuntime.Initialize();
-            if (stageIndex >= 2) _visionMaster = new VisionMasterAdapter();
-            if (stageIndex >= 3) _visionPro = new VisionProAdapter();
+            if (stageIndex >= 1) _visionMaster = OptionalVisionPlatformLoader.CreateVisionMasterAdapter();
+            if (stageIndex >= 3) _visionPro = OptionalVisionPlatformLoader.CreateVisionProAdapter();
             if (stageIndex >= 4) _halcon = new HalconAdapter();
             if (stageIndex >= 5)
             {
-                if (_visionMaster == null) _visionMaster = new VisionMasterAdapter();
-                if (_visionPro == null) _visionPro = new VisionProAdapter();
+                if (_visionMaster == null) _visionMaster = OptionalVisionPlatformLoader.CreateVisionMasterAdapter();
+                if (_visionPro == null) _visionPro = OptionalVisionPlatformLoader.CreateVisionProAdapter();
                 if (_halcon == null) _halcon = new HalconAdapter();
                 if (string.Equals(stage, "vmstatus", StringComparison.OrdinalIgnoreCase)) _visionMaster.GetStatus();
                 if (string.Equals(stage, "vpstatus", StringComparison.OrdinalIgnoreCase)) _visionPro.GetStatus();
@@ -215,10 +246,12 @@ namespace VisionFlowStudio.App
             // Hardware connections are released first. Each component is isolated so
             // one vendor SDK throwing during shutdown cannot prevent camera cleanup.
             try { if (_cameras != null) _cameras.Dispose(); } catch { }
+            try { if (_lights != null) _lights.Dispose(); } catch { }
             try { if (_communications != null) _communications.Dispose(); } catch { }
             try { if (_visionMaster != null) _visionMaster.Dispose(); } catch { }
             try { if (_visionPro != null) _visionPro.Dispose(); } catch { }
             try { if (_halcon != null) _halcon.Dispose(); } catch { }
+            try { if (_deepLearning != null) _deepLearning.Dispose(); } catch { }
             base.OnExit(e);
         }
     }

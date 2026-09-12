@@ -26,7 +26,8 @@ namespace VisionFlowStudio.App
     {
         public static readonly IReadOnlyList<NodeDefinition> All = new[]
         {
-            Define("CameraGrabNode", "工业相机采图", "采集", "Camera", "配置并从 Basler/海康/大华相机采集命名图像", "Vendor","Hikrobot","DeviceId","","TimeoutMs","30000","ExposureUs","10000","Gain","0","TriggerMode","Off","TriggerSource","Software","PixelFormat","Mono8","FrameRateEnabled","False","FrameRate","10","UserSet","UserSet1","OutputImageKey","CameraImage","OutputPathKey","CameraImagePath"),
+            Define("CameraGrabNode", "工业相机采图", "采集", "Camera", "可先批量点亮工位光源、等待稳定后，再从 Basler/海康/大华相机采集命名图像", "CameraName","","Vendor","Hikrobot","DeviceId","","TimeoutMs","30000","ExposureUs","10000","Gain","0","TriggerMode","Off","TriggerSource","Software","PixelFormat","Mono8","FrameRateEnabled","False","FrameRate","10","UserSet","UserSet1","LightControllerName","","LightChannels","","LightWarmupMs","300","TurnLightOffAfterGrab","True","OutputImageKey","CameraImage","OutputPathKey","CameraImagePath"),
+            Define("LightControlNode", "光源控制", "采集", "Light", "批量设置多路通道亮度并点亮或关闭工位光源", "ControllerName","","Channels","1=100;2=100","Action","On"),
             Define("DelayNode", "延时", "通用", "Common", "等待指定时间", "DelayMs","100"),
             Define("SetValueNode", "变量赋值", "数据", "Common", "向运行上下文写入变量", "Key","Value","Value","0"),
             Define("LimitJudgeNode", "上下限判定", "判定", "Common", "按上下限判定数值", "InputKey","Value","Min","0","Max","1"),
@@ -34,6 +35,11 @@ namespace VisionFlowStudio.App
             Define("VisionMasterProcedureNode", "VisionMaster 流程", "算法", "VisionMaster", "运行 VisionMaster Solution 中的流程", "SolutionPath","","ProcedureName","流程1","ImagePath","","ImageSourceKey","CameraImagePath","ImageInputName","InputImage","OkOutputName","IsOK"),
             Define("VisionProToolBlockNode", "VisionPro ToolBlock", "算法", "VisionPro", "加载并运行 CogToolBlock VPP", "ToolBlockPath","","ImagePath","","ImageSourceKey","CameraImagePath","ImageInputName","InputImage","OkOutputName","IsOK"),
             Define("HalconProcedureNode", "HALCON Procedure", "算法", "HALCON", "通过 HDevEngine 运行 external procedure", "ProcedurePath","","ImagePath","","ImageSourceKey","CameraImagePath","ImageInputName","Image","OkOutputName","IsOK"),
+            DefineYolo("YoloDetectionNode", "YOLO 目标检测", "detect", "检测缺陷位置并输出类别、置信度和矩形框"),
+            DefineYolo("YoloSegmentationNode", "YOLO 实例分割", "segment", "检测并分割每个缺陷实例，输出类别、置信度、框和轮廓"),
+            DefineYolo("YoloClassificationNode", "YOLO 图像分类", "classify", "对整张图像分类并输出 Top-K 类别与置信度"),
+            DefineYolo("YoloPoseNode", "YOLO 关键点", "pose", "检测对象并输出边界框和关键点坐标/置信度"),
+            DefineYolo("YoloObbNode", "YOLO 旋转框", "obb", "检测有方向的目标并输出中心、尺寸、角度和四个角点"),
             Define("CommunicationWriteNode", "通信结果写入", "通讯", "Communication", "将流程结果写入 PLC 地址或通过 TCP/IP 客户端/服务器发送文本", "Channel","PLC_01","Address","DB1.0","SourceKey","","DataType","Bool"),
             Define("CSharpScriptNode", "C# 高级脚本", "脚本", "CSharp", "使用 Roslyn 执行 C# 脚本，可读取任意前序节点输入输出并加载外部 DLL",
                 "ScriptFile","", "References","", "Imports","System;System.Linq;System.Collections.Generic", "OutputNames","Result;IsOK",
@@ -55,6 +61,16 @@ namespace VisionFlowStudio.App
             var result = new NodeDefinition { NodeType = type, DisplayName = name, Category = category, Platform = platform, Description = description };
             for (var i = 0; i + 1 < values.Length; i += 2) result.DefaultParameters.Add(new NodeParameter { Key = values[i], Value = values[i + 1] });
             return result;
+        }
+
+        private static NodeDefinition DefineYolo(string type, string name, string task, string description)
+        {
+            return Define(type, name, "算法", "DeepLearning", description,
+                "TaskType", task, "ModelPath", "", "ImageInputMode", "SingleFile", "ImagePath", "", "ImageFolder", "", "IncludeSubfolders", "False", "LoopFolder", "True", "FolderSort", "NameAscending", "ImageSourceKey", "CameraImage",
+                "ConfidenceThreshold", "0.25", "IoUThreshold", "0.45", "InputWidth", "0", "InputHeight", "0", "MaxDetections", "300", "ClassFilter", "",
+                "MinBoxWidth", "0", "MinBoxHeight", "0", "MinBoxArea", "0", "MaxBoxArea", "0", "AgnosticNms", "False",
+                "NgWhenDetected", "True", "NgMinimumCount", "1", "NgClassFilter", "", "KeypointThreshold", "0.25",
+                "ClassificationTopK", "5", "OkClassFilter", "OK", "MinimumClassificationScore", "0", "ExecutionProvider", "CPU");
         }
     }
 

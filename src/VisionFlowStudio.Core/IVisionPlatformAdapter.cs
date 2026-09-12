@@ -37,6 +37,7 @@ namespace VisionFlowStudio.Core
     {
         string Vendor { get; }
         bool IsConnected { get; }
+        CameraDeviceInfo ConnectedDevice { get; }
         IReadOnlyList<CameraDeviceInfo> Enumerate();
         void Connect(string deviceId);
         CameraSettings GetSettings();

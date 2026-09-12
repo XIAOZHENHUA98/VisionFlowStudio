@@ -196,7 +196,7 @@ public sealed class VisionFlowAdvancedScript : VisionFlowAdvancedScriptBase
                 var returnValue = await runner(globals, cancellationToken).ConfigureAwait(false);
                 if (returnValue != null && !globals.Outputs.ContainsKey("ReturnValue")) globals.SetOutput("ReturnValue", returnValue);
                 watch.Stop();
-                return new NodeRunResult { Status = NodeRunStatus.Ok, Message = string.Format("C# 脚本执行完成，输出 {0} 项", globals.Outputs.Count), CostMs = watch.Elapsed.TotalMilliseconds, Outputs = new Dictionary<string, object>(globals.Outputs, StringComparer.OrdinalIgnoreCase) };
+                return new NodeRunResult { Status = NodeRunStatus.Ok, Message = GetCompletionMessage(globals, "C# 脚本"), CostMs = watch.Elapsed.TotalMilliseconds, Outputs = new Dictionary<string, object>(globals.Outputs, StringComparer.OrdinalIgnoreCase) };
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex) { return ErrorResult(watch, FormatException(ex)); }
@@ -429,7 +429,17 @@ public sealed class VisionFlowAdvancedScript : VisionFlowAdvancedScriptBase
                 return ErrorResult(watch, "C# 高级脚本运行失败：" + FormatException(ex));
             }
             await Task.CompletedTask.ConfigureAwait(false); cancellationToken.ThrowIfCancellationRequested(); watch.Stop();
-            return new NodeRunResult { Status = NodeRunStatus.Ok, Message = string.Format("C# 高级脚本执行完成，输出 {0} 项", globals.Outputs.Count), CostMs = watch.Elapsed.TotalMilliseconds, Outputs = new Dictionary<string, object>(globals.Outputs, StringComparer.OrdinalIgnoreCase) };
+            return new NodeRunResult { Status = NodeRunStatus.Ok, Message = GetCompletionMessage(globals, "C# 高级脚本"), CostMs = watch.Elapsed.TotalMilliseconds, Outputs = new Dictionary<string, object>(globals.Outputs, StringComparer.OrdinalIgnoreCase) };
+        }
+
+        private static string GetCompletionMessage(ScriptGlobals globals, string scriptLabel)
+        {
+            // Display diagnostic text without changing execution status or output data.
+            object value;
+            var message = globals.Outputs.TryGetValue("Message", out value) ? value as string : null;
+            return !string.IsNullOrWhiteSpace(message)
+                ? message
+                : string.Format("{0}执行完成，输出 {1} 项", scriptLabel, globals.Outputs.Count);
         }
         private static bool ContainsAdvancedScriptClass(ScriptNodeConfig config)
         {

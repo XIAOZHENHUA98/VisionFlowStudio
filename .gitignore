@@ -1,7 +1,11 @@
 bin/
 obj/
+/artifacts/hdvp-editor/
 .vs/
 .dotnet-home/
+.dotnet-cli/
+__pycache__/
+*.pyc
 *.user
 *.suo
 *.log
@@ -12,3 +16,4 @@ ImageTemp/
 MvSDKLog/
 AwakenGPUToolLog.txt
 images_v2.db
+lib/ControllerSdk.4.0.0.1/x64/*.dll

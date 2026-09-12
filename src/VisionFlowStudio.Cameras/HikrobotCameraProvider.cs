@@ -13,10 +13,11 @@ namespace VisionFlowStudio.Cameras
     {
         private const string RuntimeDirectory = @"C:\Program Files (x86)\Common Files\MVS\Runtime\Win64_x64";
         private CCamera _camera;
-        private string _connectedDeviceId = string.Empty;
+        private CameraDeviceInfo _connectedDevice;
         private CameraSettings _settings = new CameraSettings();
         public string Vendor { get { return "Hikrobot"; } }
         public bool IsConnected { get; private set; }
+        public CameraDeviceInfo ConnectedDevice { get { return CloneDevice(_connectedDevice); } }
 
         public IReadOnlyList<CameraDeviceInfo> Enumerate()
         {
@@ -28,7 +29,7 @@ namespace VisionFlowStudio.Cameras
 
         public void Connect(string deviceId)
         {
-            if (IsConnected && _camera != null && string.Equals(_connectedDeviceId, deviceId ?? string.Empty, StringComparison.OrdinalIgnoreCase)) return;
+            if (IsConnected && _camera != null && DeviceMatches(_connectedDevice, deviceId)) return;
             Disconnect(); EnsureRuntime();
             var devices = new List<CCameraInfo>();
             EnsureOk(CSystem.EnumDevices(CSystem.MV_GIGE_DEVICE | CSystem.MV_USB_DEVICE, ref devices), "枚举海康相机");
@@ -48,7 +49,8 @@ namespace VisionFlowStudio.Cameras
                 }
                 camera.SetEnumValue("TriggerMode", (uint)MV_CAM_TRIGGER_MODE.MV_TRIGGER_MODE_OFF);
                 EnsureOk(camera.StartGrabbing(), "启动海康采集");
-                _camera = camera; _connectedDeviceId = GetSerial(selected); IsConnected = true;
+                EnsureOk(camera.ClearImageBuffer(), "清空海康图像缓存");
+                _camera = camera; _connectedDevice = ToInfo(selected); IsConnected = true;
             }
             catch
             {
@@ -81,7 +83,7 @@ namespace VisionFlowStudio.Cameras
                 _camera.SetBoolValue("AcquisitionFrameRateEnable", settings.FrameRateEnabled); if (settings.FrameRateEnabled) _camera.SetFloatValue("AcquisitionFrameRate", (float)settings.FrameRate);
                 _settings = CloneSettings(settings);
             }
-            finally { EnsureOk(_camera.StartGrabbing(), "恢复海康采集"); }
+            finally { EnsureOk(_camera.StartGrabbing(), "恢复海康采集"); EnsureOk(_camera.ClearImageBuffer(), "清空海康图像缓存"); }
         }
 
         public void LoadUserSet(string userSet) { ExecuteUserSet(userSet, "UserSetLoad"); }
@@ -98,7 +100,7 @@ namespace VisionFlowStudio.Cameras
 
         public void Disconnect()
         {
-            var camera = _camera; _camera = null; _connectedDeviceId = string.Empty; IsConnected = false;
+            var camera = _camera; _camera = null; _connectedDevice = null; IsConnected = false;
             if (camera == null) return;
             try { camera.StopGrabbing(); } catch { }
             try { camera.CloseDevice(); } catch { }
@@ -108,7 +110,9 @@ namespace VisionFlowStudio.Cameras
         private static string GetSerial(CCameraInfo info) { return info is CGigECameraInfo ? ((CGigECameraInfo)info).chSerialNumber : info is CUSBCameraInfo ? ((CUSBCameraInfo)info).chSerialNumber : string.Empty; }
         private static string FormatIp(uint ip) { return string.Format("{0}.{1}.{2}.{3}", (ip >> 24) & 255, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255); }
         private void EnsureConnected() { if (!IsConnected || _camera == null) throw new InvalidOperationException("海康相机未连接"); }
-        private void ExecuteUserSet(string userSet, string command) { EnsureConnected(); var value = string.IsNullOrWhiteSpace(userSet) ? "UserSet1" : userSet; _camera.StopGrabbing(); try { EnsureOk(_camera.SetEnumValueByString("UserSetSelector", value), "选择海康 UserSet"); EnsureOk(_camera.SetCommandValue(command), "执行海康 " + command); _settings.UserSet = value; } finally { EnsureOk(_camera.StartGrabbing(), "恢复海康采集"); } }
+        private void ExecuteUserSet(string userSet, string command) { EnsureConnected(); var value = string.IsNullOrWhiteSpace(userSet) ? "UserSet1" : userSet; _camera.StopGrabbing(); try { EnsureOk(_camera.SetEnumValueByString("UserSetSelector", value), "选择海康 UserSet"); EnsureOk(_camera.SetCommandValue(command), "执行海康 " + command); _settings.UserSet = value; } finally { EnsureOk(_camera.StartGrabbing(), "恢复海康采集"); EnsureOk(_camera.ClearImageBuffer(), "清空海康图像缓存"); } }
+        private static bool DeviceMatches(CameraDeviceInfo device, string deviceId) { return device != null && (string.Equals(device.DeviceId, deviceId ?? string.Empty, StringComparison.OrdinalIgnoreCase) || string.Equals(device.SerialNumber, deviceId ?? string.Empty, StringComparison.OrdinalIgnoreCase)); }
+        private static CameraDeviceInfo CloneDevice(CameraDeviceInfo value) { return value == null ? null : new CameraDeviceInfo { Vendor = value.Vendor, DeviceId = value.DeviceId, DisplayName = value.DisplayName, SerialNumber = value.SerialNumber, IpAddress = value.IpAddress }; }
         private static CameraSettings CloneSettings(CameraSettings value) { return new CameraSettings { ExposureUs = value.ExposureUs, Gain = value.Gain, TriggerMode = value.TriggerMode, TriggerSource = value.TriggerSource, PixelFormat = value.PixelFormat, FrameRate = value.FrameRate, FrameRateEnabled = value.FrameRateEnabled, UserSet = value.UserSet }; }
         private static void EnsureRuntime() { if (!Directory.Exists(RuntimeDirectory)) throw new DirectoryNotFoundException(RuntimeDirectory); var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty; if (path.IndexOf(RuntimeDirectory, StringComparison.OrdinalIgnoreCase) < 0) Environment.SetEnvironmentVariable("PATH", RuntimeDirectory + ";" + path); }
         private static void EnsureOk(int code, string operation)

@@ -30,7 +30,7 @@ namespace VisionFlowStudio.App
             { "选择并添加节点...", "Select and Add Node..." }, { "添加 VisionMaster 节点", "Add VisionMaster Node" },
             { "添加 VisionPro 节点", "Add VisionPro Node" }, { "添加 HALCON 节点", "Add HALCON Node" },
             { "添加 C# 高级脚本节点", "Add C# Advanced Script Node" }, { "添加通信写入节点", "Add Communication Write Node" },
-            { "复制节点", "Copy Node" }, { "删除节点", "Delete Node" }, { "上移", "Move Up" },
+            { "复制节点", "Copy Node" }, { "粘贴节点", "Paste Node" }, { "删除节点", "Delete Node" }, { "撤回删除", "Undo Delete" }, { "上移", "Move Up" },
             { "下移", "Move Down" }, { "启用/禁用", "Enable/Disable" },
             { "运行(_R)", "Run (_R)" }, { "单次运行整个流程", "Run Flow Once" }, { "连续运行", "Continuous Run" },
             { "启动通讯触发", "Start Communication Trigger" }, { "单步运行", "Run Selected Node" },
@@ -61,6 +61,9 @@ namespace VisionFlowStudio.App
             { "启动时最大化", "Start Maximized" }, { "自动加载指定方案", "Automatically Load a Project" },
             { "载入路径", "Project Path" }, { "方案密码", "Project Password" }, { "选择加密方案", "Select Encrypted Project" },
             { "密码使用 Windows 当前用户凭据保护，不会明文保存。", "The password is protected by the current Windows account and is never stored as plain text." },
+            { "方案加载成功后自动进入生产运行界面", "Enter Production Runtime after the project loads" },
+            { "方案加载成功后自动启动通讯触发", "Start Communication Trigger after the project loads" },
+            { "两个开关可独立启用；同时启用时先启动通讯触发，再进入生产运行界面。", "The options are independent. When both are enabled, communication trigger starts before the production runtime opens." },
             { "自动保存设置", "Automatic Save" }, { "自动保存方案", "Automatically Save Project" },
             { "保存时间间隔", "Save Interval" }, { "分钟", "minutes" },
             { "仅保存已经指定路径和密码的加密项目；流程运行期间会自动顺延到下一次。", "Only encrypted projects with a path and password are saved. Saving is deferred while a flow is running." },
@@ -68,7 +71,9 @@ namespace VisionFlowStudio.App
             { "语言切换会立即应用到当前窗口，并在下次启动时继续使用。", "The selected language is applied immediately and retained for the next launch." },
             { "简体中文", "Simplified Chinese" }, { "英语", "English" }, { "确定", "OK" }, { "取消", "Cancel" },
             { "保存", "Save" }, { "重命名", "Rename" }, { "重命名流程", "Rename Flow" }, { "删除流程", "Delete Flow" },
-            { "产品型号", "Recipe" }, { "工位名称", "Station Name" }, { "项目名称", "Project Name" }, { "流程名称", "Flow Name" },
+            { "重命名工站", "Rename Station" }, { "重命名型号", "Rename Recipe" }, { "删除工站", "Delete Station" }, { "粘贴工站", "Paste Station" },
+            { "粘贴流程到当前工站/型号", "Paste Flow into Current Station/Recipe" }, { "粘贴（剪贴板为空）", "Paste (Clipboard Empty)" },
+            { "产品型号", "Recipe" }, { "型号名称", "Recipe Name" }, { "工位名称", "Station Name" }, { "工站名称", "Station Name" }, { "项目名称", "Project Name" }, { "流程名称", "Flow Name" },
             { "相机参数", "Camera Parameters" }, { "刷新设备", "Refresh Devices" }, { "连接", "Connect" },
             { "采集一帧", "Grab One Frame" }, { "断开", "Disconnect" }, { "应用参数", "Apply Parameters" },
             { "加载 UserSet", "Load UserSet" }, { "保存到相机 UserSet", "Save to Camera UserSet" },
@@ -113,7 +118,7 @@ namespace VisionFlowStudio.App
             { "动态图像输入名", "Dynamic Image Input Name" }, { "图像输入名", "Image Input Name" },
             { "OK 输出名（可留空）", "OK Output Name (Optional)" }, { "OK 输出名", "OK Output Name" },
             { "加载 Solution", "Load Solution" }, { "打开 VM 调试窗口", "Open VM Debugger" }, { "测试运行", "Test Run" },
-            { "控制参数请在节点参数表中添加 Input.参数名", "Add control parameters as Input.ParameterName in the node parameter table." },
+            { "控制参数请在节点参数表中添加 Input.参数名；过程声明 ResourceDirectory 时，框架会自动传入 HDVP 所在目录", "Add control parameters as Input.ParameterName. When the procedure declares ResourceDirectory, the framework automatically supplies the HDVP directory." },
             { "打开 HDVP 脚本调试", "Open HDVP Script Debugger" }, { "C# 高级脚本节点", "C# Advanced Script Node" },
             { "支持 Roslyn 编译、语义智能提示、编译诊断、外部 DLL 引用，以及访问当前流程中任意节点的输入与输出。脚本声明的输出也可供后续节点和通讯节点选择。", "Supports Roslyn compilation, semantic IntelliSense, diagnostics, external DLL references, and access to any node input or output in the current flow. Declared script outputs are available to downstream and communication nodes." },
             { "打开脚本编辑器", "Open Script Editor" }, { "常用 API", "Common APIs" },
@@ -184,7 +189,7 @@ namespace VisionFlowStudio.App
             // Chinese is the canonical language of persisted project/runtime
             // data. Never reverse-translate English fragments while displaying
             // that data: doing so corrupts SDK names, identifiers and paths such
-            // as VisionPro, IsOK and C:\Users\CloudVision.
+            // as VisionPro, IsOK and C:\Users\Operator.
             if (!IsEnglish) return text;
 
             var exact = T(text);

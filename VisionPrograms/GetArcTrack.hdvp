@@ -1,0 +1,717 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hdevelop file_version="1.2" halcon_version="18.11.0.1">
+<procedure name="GetArcTrack">
+<interface>
+<io>
+<par name="Image" base_type="iconic" dimension="0"/>
+</io>
+<oc>
+<par name="TrackX" base_type="ctrl" dimension="0"/>
+<par name="TrackY" base_type="ctrl" dimension="0"/>
+<par name="StartX" base_type="ctrl" dimension="0"/>
+<par name="StartY" base_type="ctrl" dimension="0"/>
+<par name="EndX" base_type="ctrl" dimension="0"/>
+<par name="EndY" base_type="ctrl" dimension="0"/>
+<par name="HorizontalAngleDeg" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* ============================================================</c>
+<c>* Procedure:</c>
+<c>* GetArcTrack</c>
+<c>*</c>
+<c>* HALCON 18.11</c>
+<c>*</c>
+<c>* Input Iconic:</c>
+<c>* Image</c>
+<c>*</c>
+<c>* Output Control:</c>
+<c>* TrackX</c>
+<c>* TrackY</c>
+<c>* StartX</c>
+<c>* StartY</c>
+<c>* EndX</c>
+<c>* EndY</c>
+<c>* HorizontalAngleDeg</c>
+<c>*</c>
+<c>* 轨迹方向：</c>
+<c>* 原右下端 -&gt; 原左上端</c>
+<c>*</c>
+<c>* HorizontalAngleDeg：</c>
+<c>* 起点终点连线与图像水平线的最小夹角</c>
+<c>*</c>
+<c>* 0°  = 水平</c>
+<c>* 90° = 竖直</c>
+<c>* ============================================================</c>
+<c></c>
+<c></c>
+<c>* ============================================================</c>
+<c>* 0. 默认输出</c>
+<c>* ============================================================</c>
+<c></c>
+<l>TrackX := []</l>
+<l>TrackY := []</l>
+<c></c>
+<l>StartX := -999.0</l>
+<l>StartY := -999.0</l>
+<c></c>
+<l>EndX := -999.0</l>
+<l>EndY := -999.0</l>
+<c></c>
+<l>HorizontalAngleDeg := -999.0</l>
+<c></c>
+<c></c>
+<c>* ============================================================</c>
+<c>* 1. 文件路径</c>
+<c>* ============================================================</c>
+<c></c>
+<l>CalibFile := 'HomImgToRobot.tup'</l>
+<l>PoseModelFile := 'ArcPoseModel.shm'</l>
+<l>RefPoseFile := 'ArcRefPose.tup'</l>
+<c></c>
+<c></c>
+<c>* ============================================================</c>
+<c>* 2. Robot轨迹点间距</c>
+<c>*</c>
+<c>* 单位：mm</c>
+<c>*</c>
+<c>* 当前每3mm输出一个轨迹点</c>
+<c>* ============================================================</c>
+<c></c>
+<l>TrackStepMM := 3.0</l>
+<c></c>
+<c></c>
+<c>* ============================================================</c>
+<c>* 3. lines_gauss参数</c>
+<c>*</c>
+<c>* 当前实际图像已经验证</c>
+<c>* ============================================================</c>
+<c></c>
+<l>LineSigma := 1.5</l>
+<l>LineLow := 4.0</l>
+<l>LineHigh := 12.0</l>
+<c></c>
+<c></c>
+<c>* ============================================================</c>
+<c>* 4. 读取九点标定矩阵</c>
+<c>* ============================================================</c>
+<c></c>
+<l>read_tuple (CalibFile, HomImgToRobot)</l>
+<c></c>
+<c></c>
+<c>* ============================================================</c>
+<c>* 5. 读取ShapeModel粗定位模型</c>
+<c>* ============================================================</c>
+<c></c>
+<l>read_shape_model (PoseModelFile, PoseModelID)</l>
+<l>read_tuple (RefPoseFile, RefPose)</l>
+<c></c>
+<l>RefPoseRow := RefPose[0]</l>
+<l>RefPoseCol := RefPose[1]</l>
+<l>RefPoseAngle := RefPose[2]</l>
+<c></c>
+<c></c>
+<c>* ============================================================</c>
+<c>* 6. 当前图像粗定位</c>
+<c>*</c>
+<c>* 搜索角度：</c>
+<c>* -8° ~ +8°</c>
+<c>* ============================================================</c>
+<c></c>
+<l>find_shape_model (Image, PoseModelID, -0.139626, 0.279253, 0.45, 1, 0.5, 'least_squares', 0, 0.8, PoseRow, PoseCol, PoseAngle, PoseScore)</l>
+<c></c>
+<l>tuple_length (PoseScore, PoseNum)</l>
+<c></c>
+<c></c>
+<c>* ============================================================</c>
+<c>* 7. 粗定位成功</c>
+<c>* ============================================================</c>
+<c></c>
+<l>if (PoseNum &gt; 0)</l>
+<c></c>
+<l>    if (PoseScore[0] &gt;= 0.45)</l>
+<c></c>
+<c>        * ====================================================</c>
+<c>        * 参考图位置 -&gt; 当前来料位置</c>
+<c>        * ====================================================</c>
+<c></c>
+<l>        vector_angle_to_rigid (RefPoseRow, RefPoseCol, RefPoseAngle, PoseRow[0], PoseCol[0], PoseAngle[0], HomRefToCurrent)</l>
+<c></c>
+<c></c>
+<c>        * ====================================================</c>
+<c>        * 8. 目标轨迹选择Anchor</c>
+<c>        *</c>
+<c>        * 仅用于从lines_gauss结果中选择正确弧线</c>
+<c>        * 不直接作为轨迹输出</c>
+<c>        * ====================================================</c>
+<c></c>
+<l>        AnchorRowsRef := [1505.0,2050.0,3200.0]</l>
+<l>        AnchorColsRef := [1800.0,3050.0,3520.0]</l>
+<c></c>
+<c></c>
+<c>        * ====================================================</c>
+<c>        * 9. 原来的起点、终点Anchor</c>
+<c>        *</c>
+<c>        * OldStart = 左上</c>
+<c>        * OldEnd   = 右下</c>
+<c>        *</c>
+<c>        * 后面会把完整轨迹反向</c>
+<c>        * ====================================================</c>
+<c></c>
+<l>        OldStartAnchorRowRef := 1500.0</l>
+<l>        OldStartAnchorColRef := 1350.0</l>
+<c></c>
+<l>        OldEndAnchorRowRef := 3600.0</l>
+<l>        OldEndAnchorColRef := 3540.0</l>
+<c></c>
+<c></c>
+<c>        * ====================================================</c>
+<c>        * 10. 根据当前Pose转换Anchor位置</c>
+<c>        * ====================================================</c>
+<c></c>
+<l>        affine_trans_point_2d (HomRefToCurrent, AnchorRowsRef, AnchorColsRef, AnchorRows, AnchorCols)</l>
+<c></c>
+<l>        affine_trans_point_2d (HomRefToCurrent, OldStartAnchorRowRef, OldStartAnchorColRef, OldStartAnchorRow, OldStartAnchorCol)</l>
+<c></c>
+<l>        affine_trans_point_2d (HomRefToCurrent, OldEndAnchorRowRef, OldEndAnchorColRef, OldEndAnchorRow, OldEndAnchorCol)</l>
+<c></c>
+<c></c>
+<c>        * ====================================================</c>
+<c>        * 11. 参考检测ROI四角</c>
+<c>        * ====================================================</c>
+<c></c>
+<l>        CropRowsRef := [1350.0,1350.0,3700.0,3700.0]</l>
+<l>        CropColsRef := [1200.0,3700.0,1200.0,3700.0]</l>
+<c></c>
+<c></c>
+<c>        * ====================================================</c>
+<c>        * 12. ROI随来料平移和旋转</c>
+<c>        * ====================================================</c>
+<c></c>
+<l>        affine_trans_point_2d (HomRefToCurrent, CropRowsRef, CropColsRef, CropRowsCurrent, CropColsCurrent)</l>
+<c></c>
+<l>        tuple_min (CropRowsCurrent, CropRowMin)</l>
+<l>        tuple_max (CropRowsCurrent, CropRowMax)</l>
+<c></c>
+<l>        tuple_min (CropColsCurrent, CropColMin)</l>
+<l>        tuple_max (CropColsCurrent, CropColMax)</l>
+<c></c>
+<c></c>
+<c>        * ====================================================</c>
+<c>        * 13. ROI增加安全边界</c>
+<c>        * ====================================================</c>
+<c></c>
+<l>        tuple_floor (CropRowMin - 50.0, CropRow1)</l>
+<l>        tuple_floor (CropColMin - 50.0, CropCol1)</l>
+<c></c>
+<l>        tuple_ceil (CropRowMax + 50.0, CropRow2)</l>
+<l>        tuple_ceil (CropColMax + 50.0, CropCol2)</l>
+<c></c>
+<l>        get_image_size (Image, ImageWidth, ImageHeight)</l>
+<c></c>
+<c></c>
+<c>        * ====================================================</c>
+<c>        * 14. 防止Crop超出图像</c>
+<c>        * ====================================================</c>
+<c></c>
+<l>        if (CropRow1 &lt; 0)</l>
+<l>            CropRow1 := 0</l>
+<l>        endif</l>
+<c></c>
+<l>        if (CropCol1 &lt; 0)</l>
+<l>            CropCol1 := 0</l>
+<l>        endif</l>
+<c></c>
+<l>        if (CropRow2 &gt; ImageHeight - 1)</l>
+<l>            CropRow2 := ImageHeight - 1</l>
+<l>        endif</l>
+<c></c>
+<l>        if (CropCol2 &gt; ImageWidth - 1)</l>
+<l>            CropCol2 := ImageWidth - 1</l>
+<l>        endif</l>
+<c></c>
+<c></c>
+<c>        * ====================================================</c>
+<c>        * 15. 裁剪弧线检测区域</c>
+<c>        * ====================================================</c>
+<c></c>
+<l>        crop_rectangle1 (Image, ImageArc, CropRow1, CropCol1, CropRow2, CropCol2)</l>
+<c></c>
+<c></c>
+<c>        * ====================================================</c>
+<c>        * 16. lines_gauss检测真实弧线</c>
+<c>        * ====================================================</c>
+<c></c>
+<l>        lines_gauss (ImageArc, Lines, LineSigma, LineLow, LineHigh, 'dark', 'false', 'none', 'false')</l>
+<c></c>
+<c></c>
+<c>        * ====================================================</c>
+<c>        * 17. 去除短轮廓</c>
+<c>        * ====================================================</c>
+<c></c>
+<l>        select_contours_xld (Lines, LongLines, 'contour_length', 150.0, 999999.0, -0.5, 0.5)</l>
+<c></c>
+<l>        count_obj (LongLines, LongNum)</l>
+<c></c>
+<c></c>
+<c>        * ====================================================</c>
+<c>        * 18. 根据三个Anchor选择真正目标弧线</c>
+<c>        * ====================================================</c>
+<c></c>
+<l>        BestIndex := 0</l>
+<l>        BestScore := 999999999999.0</l>
+<c></c>
+<l>        MaxAnchorDistance := 150.0</l>
+<l>        MaxAnchorDistance2 := MaxAnchorDistance * MaxAnchorDistance</l>
+<c></c>
+<c></c>
+<l>        if (LongNum &gt; 0)</l>
+<c></c>
+<l>            for I := 1 to LongNum by 1</l>
+<c></c>
+<l>                select_obj (LongLines, CurrentLine, I)</l>
+<c></c>
+<l>                get_contour_xld (CurrentLine, TempRowsLocal, TempColsLocal)</l>
+<c></c>
+<c></c>
+<c>                * ============================================</c>
+<c>                * Crop局部坐标转换回原图坐标</c>
+<c>                * ============================================</c>
+<c></c>
+<l>                TempRows := TempRowsLocal + CropRow1</l>
+<l>                TempCols := TempColsLocal + CropCol1</l>
+<c></c>
+<c></c>
+<c>                * ============================================</c>
+<c>                * Anchor 1</c>
+<c>                * ============================================</c>
+<c></c>
+<l>                DR1 := TempRows - AnchorRows[0]</l>
+<l>                DC1 := TempCols - AnchorCols[0]</l>
+<c></c>
+<l>                Dist1 := DR1 * DR1 + DC1 * DC1</l>
+<c></c>
+<l>                tuple_min (Dist1, MinDist1)</l>
+<c></c>
+<c></c>
+<c>                * ============================================</c>
+<c>                * Anchor 2</c>
+<c>                * ============================================</c>
+<c></c>
+<l>                DR2 := TempRows - AnchorRows[1]</l>
+<l>                DC2 := TempCols - AnchorCols[1]</l>
+<c></c>
+<l>                Dist2 := DR2 * DR2 + DC2 * DC2</l>
+<c></c>
+<l>                tuple_min (Dist2, MinDist2)</l>
+<c></c>
+<c></c>
+<c>                * ============================================</c>
+<c>                * Anchor 3</c>
+<c>                * ============================================</c>
+<c></c>
+<l>                DR3 := TempRows - AnchorRows[2]</l>
+<l>                DC3 := TempCols - AnchorCols[2]</l>
+<c></c>
+<l>                Dist3 := DR3 * DR3 + DC3 * DC3</l>
+<c></c>
+<l>                tuple_min (Dist3, MinDist3)</l>
+<c></c>
+<c></c>
+<c>                * ============================================</c>
+<c>                * 三个Anchor都必须靠近当前候选轮廓</c>
+<c>                * ============================================</c>
+<c></c>
+<l>                CandidateOK := 1</l>
+<c></c>
+<l>                if (MinDist1 &gt; MaxAnchorDistance2)</l>
+<l>                    CandidateOK := 0</l>
+<l>                endif</l>
+<c></c>
+<l>                if (MinDist2 &gt; MaxAnchorDistance2)</l>
+<l>                    CandidateOK := 0</l>
+<l>                endif</l>
+<c></c>
+<l>                if (MinDist3 &gt; MaxAnchorDistance2)</l>
+<l>                    CandidateOK := 0</l>
+<l>                endif</l>
+<c></c>
+<c></c>
+<c>                * ============================================</c>
+<c>                * 选择综合距离最小的轮廓</c>
+<c>                * ============================================</c>
+<c></c>
+<l>                if (CandidateOK == 1)</l>
+<c></c>
+<l>                    CurrentScore := MinDist1 + MinDist2 + MinDist3</l>
+<c></c>
+<l>                    if (CurrentScore &lt; BestScore)</l>
+<l>                        BestScore := CurrentScore</l>
+<l>                        BestIndex := I</l>
+<l>                    endif</l>
+<c></c>
+<l>                endif</l>
+<c></c>
+<l>            endfor</l>
+<c></c>
+<l>        endif</l>
+<c></c>
+<c></c>
+<c>        * ====================================================</c>
+<c>        * 19. 找到目标弧线</c>
+<c>        * ====================================================</c>
+<c></c>
+<l>        if (BestIndex &gt; 0)</l>
+<c></c>
+<l>            select_obj (LongLines, TargetArcLocal, BestIndex)</l>
+<c></c>
+<c></c>
+<c>            * =================================================</c>
+<c>            * 20. 轻微平滑</c>
+<c>            *</c>
+<c>            * 不做圆拟合</c>
+<c>            * 保留真实来料弧线形状</c>
+<c>            * =================================================</c>
+<c></c>
+<l>            smooth_contours_xld (TargetArcLocal, TargetArcSmoothLocal, 3)</l>
+<c></c>
+<l>            get_contour_xld (TargetArcSmoothLocal, ArcRowsLocal, ArcColsLocal)</l>
+<c></c>
+<c></c>
+<c>            * =================================================</c>
+<c>            * 21. Crop局部坐标转换回原图坐标</c>
+<c>            * =================================================</c>
+<c></c>
+<l>            ArcRowsAll := ArcRowsLocal + CropRow1</l>
+<l>            ArcColsAll := ArcColsLocal + CropCol1</l>
+<c></c>
+<l>            tuple_length (ArcRowsAll, ArcRawPointNum)</l>
+<c></c>
+<c></c>
+<c>            * =================================================</c>
+<c>            * 22. 找原来的左上端位置</c>
+<c>            * =================================================</c>
+<c></c>
+<l>            StartDR := ArcRowsAll - OldStartAnchorRow</l>
+<l>            StartDC := ArcColsAll - OldStartAnchorCol</l>
+<c></c>
+<l>            StartDist2 := StartDR * StartDR + StartDC * StartDC</l>
+<c></c>
+<l>            tuple_min (StartDist2, MinStartDist2)</l>
+<l>            tuple_find (StartDist2, MinStartDist2, StartIndexTuple)</l>
+<c></c>
+<l>            OldStartIndex := StartIndexTuple[0]</l>
+<c></c>
+<c></c>
+<c>            * =================================================</c>
+<c>            * 23. 找原来的右下端位置</c>
+<c>            * =================================================</c>
+<c></c>
+<l>            EndDR := ArcRowsAll - OldEndAnchorRow</l>
+<l>            EndDC := ArcColsAll - OldEndAnchorCol</l>
+<c></c>
+<l>            EndDist2 := EndDR * EndDR + EndDC * EndDC</l>
+<c></c>
+<l>            tuple_min (EndDist2, MinEndDist2)</l>
+<l>            tuple_find (EndDist2, MinEndDist2, EndIndexTuple)</l>
+<c></c>
+<l>            OldEndIndex := EndIndexTuple[0]</l>
+<c></c>
+<c></c>
+<c>            * =================================================</c>
+<c>            * 24. 起终点Anchor与实际弧线距离检查</c>
+<c>            * =================================================</c>
+<c></c>
+<l>            MaxEndAnchorDistance := 100.0</l>
+<l>            MaxEndAnchorDistance2 := MaxEndAnchorDistance * MaxEndAnchorDistance</l>
+<c></c>
+<l>            EndPointOK := 1</l>
+<c></c>
+<l>            if (MinStartDist2 &gt; MaxEndAnchorDistance2)</l>
+<l>                EndPointOK := 0</l>
+<l>            endif</l>
+<c></c>
+<l>            if (MinEndDist2 &gt; MaxEndAnchorDistance2)</l>
+<l>                EndPointOK := 0</l>
+<l>            endif</l>
+<c></c>
+<c></c>
+<c>            * =================================================</c>
+<c>            * 25. 起终点有效</c>
+<c>            * =================================================</c>
+<c></c>
+<l>            if (EndPointOK == 1)</l>
+<c></c>
+<c></c>
+<c>                * =================================================</c>
+<c>                * 26. 先得到原始轨迹方向</c>
+<c>                *</c>
+<c>                * 左上 -&gt; 右下</c>
+<c>                * =================================================</c>
+<c></c>
+<l>                if (OldStartIndex &lt;= OldEndIndex)</l>
+<c></c>
+<l>                    tuple_select_range (ArcRowsAll, OldStartIndex, OldEndIndex, ArcRowsForward)</l>
+<l>                    tuple_select_range (ArcColsAll, OldStartIndex, OldEndIndex, ArcColsForward)</l>
+<c></c>
+<l>                else</l>
+<c></c>
+<l>                    tuple_select_range (ArcRowsAll, OldEndIndex, OldStartIndex, ArcRowsForwardTmp)</l>
+<l>                    tuple_select_range (ArcColsAll, OldEndIndex, OldStartIndex, ArcColsForwardTmp)</l>
+<c></c>
+<l>                    tuple_inverse (ArcRowsForwardTmp, ArcRowsForward)</l>
+<l>                    tuple_inverse (ArcColsForwardTmp, ArcColsForward)</l>
+<c></c>
+<l>                endif</l>
+<c></c>
+<c></c>
+<c>                * =================================================</c>
+<c>                * 27. 客户要求轨迹反向</c>
+<c>                *</c>
+<c>                * 新方向：</c>
+<c>                *</c>
+<c>                * 原右下端 -&gt; 原左上端</c>
+<c>                * =================================================</c>
+<c></c>
+<l>                tuple_inverse (ArcRowsForward, ArcRowsSegment)</l>
+<l>                tuple_inverse (ArcColsForward, ArcColsSegment)</l>
+<c></c>
+<l>                tuple_length (ArcRowsSegment, SegmentPointNum)</l>
+<c></c>
+<c></c>
+<c>                * =================================================</c>
+<c>                * 28. 图像轨迹转换成Robot XY</c>
+<c>                *</c>
+<c>                * HomImgToRobot建立方式：</c>
+<c>                *</c>
+<c>                * Column -&gt; Robot X</c>
+<c>                * Row    -&gt; Robot Y</c>
+<c>                * =================================================</c>
+<c></c>
+<l>                if (SegmentPointNum &gt;= 2)</l>
+<c></c>
+<l>                    affine_trans_point_2d (HomImgToRobot, ArcColsSegment, ArcRowsSegment, RawRobotX, RawRobotY)</l>
+<c></c>
+<c></c>
+<c>                    * =================================================</c>
+<c>                    * 29. 计算Robot坐标中的实际累计弧长</c>
+<c>                    * =================================================</c>
+<c></c>
+<l>                    LastPointIndex := SegmentPointNum - 1</l>
+<l>                    LastSegmentIndex := SegmentPointNum - 2</l>
+<c></c>
+<l>                    tuple_select_range (RawRobotX, 0, LastSegmentIndex, X1)</l>
+<l>                    tuple_select_range (RawRobotX, 1, LastPointIndex, X2)</l>
+<c></c>
+<l>                    tuple_select_range (RawRobotY, 0, LastSegmentIndex, Y1)</l>
+<l>                    tuple_select_range (RawRobotY, 1, LastPointIndex, Y2)</l>
+<c></c>
+<l>                    DX := X2 - X1</l>
+<l>                    DY := Y2 - Y1</l>
+<c></c>
+<l>                    SegmentLength2 := DX * DX + DY * DY</l>
+<c></c>
+<l>                    tuple_sqrt (SegmentLength2, SegmentLength)</l>
+<c></c>
+<l>                    tuple_cumul (SegmentLength, CumulLengthNoZero)</l>
+<c></c>
+<l>                    CumulLength := [0.0,CumulLengthNoZero]</l>
+<c></c>
+<l>                    TotalLength := CumulLength[LastPointIndex]</l>
+<c></c>
+<c></c>
+<c>                    * =================================================</c>
+<c>                    * 30. 按Robot物理距离等距采样</c>
+<c>                    * =================================================</c>
+<c></c>
+<l>                    if (TotalLength &gt; 0.001)</l>
+<c></c>
+<l>                        tuple_gen_sequence (0.0, TotalLength, TrackStepMM, SampleDistance)</l>
+<c></c>
+<l>                        tuple_length (SampleDistance, SampleNum)</l>
+<c></c>
+<l>                        LastSampleDistance := SampleDistance[SampleNum - 1]</l>
+<c></c>
+<c></c>
+<c>                        * =============================================</c>
+<c>                        * 保证真实终点一定加入Track</c>
+<c>                        * =============================================</c>
+<c></c>
+<l>                        if ((TotalLength - LastSampleDistance) &gt; 0.1)</l>
+<l>                            SampleDistance := [SampleDistance,TotalLength]</l>
+<l>                        endif</l>
+<c></c>
+<l>                        tuple_length (SampleDistance, SampleNum)</l>
+<c></c>
+<c></c>
+<c>                        * =================================================</c>
+<c>                        * 31. 根据累计物理弧长进行线性插值</c>
+<c>                        * =================================================</c>
+<c></c>
+<l>                        SegmentIndex := 0</l>
+<c></c>
+<c></c>
+<l>                        for S := 0 to SampleNum - 1 by 1</l>
+<c></c>
+<l>                            CurrentDistance := SampleDistance[S]</l>
+<c></c>
+<c></c>
+<c>                            * =============================================</c>
+<c>                            * 找CurrentDistance所在轨迹小段</c>
+<c>                            * =============================================</c>
+<c></c>
+<l>                            while ((SegmentIndex &lt; LastSegmentIndex) and (CumulLength[SegmentIndex + 1] &lt; CurrentDistance))</l>
+<l>                                SegmentIndex := SegmentIndex + 1</l>
+<l>                            endwhile</l>
+<c></c>
+<c></c>
+<l>                            L0 := CumulLength[SegmentIndex]</l>
+<l>                            L1 := CumulLength[SegmentIndex + 1]</l>
+<c></c>
+<l>                            Den := L1 - L0</l>
+<c></c>
+<c></c>
+<l>                            if (Den &gt; 0.000001)</l>
+<l>                                Ratio := (CurrentDistance - L0) / Den</l>
+<l>                            else</l>
+<l>                                Ratio := 0.0</l>
+<l>                            endif</l>
+<c></c>
+<c></c>
+<c>                            * =============================================</c>
+<c>                            * 当前Robot轨迹点</c>
+<c>                            * =============================================</c>
+<c></c>
+<l>                            CurrentX := RawRobotX[SegmentIndex] + Ratio * (RawRobotX[SegmentIndex + 1] - RawRobotX[SegmentIndex])</l>
+<l>                            CurrentY := RawRobotY[SegmentIndex] + Ratio * (RawRobotY[SegmentIndex + 1] - RawRobotY[SegmentIndex])</l>
+<c></c>
+<l>                            TrackX := [TrackX,CurrentX]</l>
+<l>                            TrackY := [TrackY,CurrentY]</l>
+<c></c>
+<l>                        endfor</l>
+<c></c>
+<c></c>
+<c>                        * =================================================</c>
+<c>                        * 32. 获取最终轨迹点数量</c>
+<c>                        * =================================================</c>
+<c></c>
+<l>                        tuple_length (TrackX, TrackPointNum)</l>
+<c></c>
+<c></c>
+<l>                        if (TrackPointNum &gt;= 2)</l>
+<c></c>
+<c></c>
+<c>                            * =================================================</c>
+<c>                            * 33. 新起点</c>
+<c>                            *</c>
+<c>                            * 原来的右下端</c>
+<c>                            * =================================================</c>
+<c></c>
+<l>                            StartX := TrackX[0]</l>
+<l>                            StartY := TrackY[0]</l>
+<c></c>
+<c></c>
+<c>                            * =================================================</c>
+<c>                            * 34. 新终点</c>
+<c>                            *</c>
+<c>                            * 原来的左上端</c>
+<c>                            * =================================================</c>
+<c></c>
+<l>                            EndX := TrackX[TrackPointNum - 1]</l>
+<l>                            EndY := TrackY[TrackPointNum - 1]</l>
+<c></c>
+<c></c>
+<c>                            * =================================================</c>
+<c>                            * 35. 获取图像上的新起点</c>
+<c>                            * =================================================</c>
+<c></c>
+<l>                            ArcStartRow := ArcRowsSegment[0]</l>
+<l>                            ArcStartCol := ArcColsSegment[0]</l>
+<c></c>
+<c></c>
+<c>                            * =================================================</c>
+<c>                            * 36. 获取图像上的新终点</c>
+<c>                            * =================================================</c>
+<c></c>
+<l>                            ArcEndRow := ArcRowsSegment[SegmentPointNum - 1]</l>
+<l>                            ArcEndCol := ArcColsSegment[SegmentPointNum - 1]</l>
+<c></c>
+<c></c>
+<c>                            * =================================================</c>
+<c>                            * 37. 新起点 -&gt; 新终点向量</c>
+<c>                            * =================================================</c>
+<c></c>
+<l>                            DeltaRow := ArcEndRow - ArcStartRow</l>
+<l>                            DeltaCol := ArcEndCol - ArcStartCol</l>
+<c></c>
+<l>                            tuple_abs (DeltaRow, AbsDeltaRow)</l>
+<l>                            tuple_abs (DeltaCol, AbsDeltaCol)</l>
+<c></c>
+<c></c>
+<c>                            * =================================================</c>
+<c>                            * 38. 起终点连线与图像水平线的最小夹角</c>
+<c>                            *</c>
+<c>                            *</c>
+<c>                            *                 终点</c>
+<c>                            *                  ●</c>
+<c>                            *                 /</c>
+<c>                            *                / θ</c>
+<c>                            * 起点 ●--------/---------------- 水平线</c>
+<c>                            *</c>
+<c>                            *</c>
+<c>                            * 完全水平：</c>
+<c>                            *</c>
+<c>                            * DeltaRow = 0</c>
+<c>                            * Angle = 0°</c>
+<c>                            *</c>
+<c>                            *</c>
+<c>                            * 完全竖直：</c>
+<c>                            *</c>
+<c>                            * DeltaCol = 0</c>
+<c>                            * Angle = 90°</c>
+<c>                            *</c>
+<c>                            *</c>
+<c>                            * 输出范围：</c>
+<c>                            *</c>
+<c>                            * 0° ~ 90°</c>
+<c>                            * =================================================</c>
+<c></c>
+<l>                            tuple_atan2 (AbsDeltaRow, AbsDeltaCol, HorizontalAngleRad)</l>
+<c></c>
+<l>                            HorizontalAngleDeg := HorizontalAngleRad * 180.0 / 3.141592653589793</l>
+<c></c>
+<l>                        endif</l>
+<c></c>
+<l>                    endif</l>
+<c></c>
+<l>                endif</l>
+<c></c>
+<l>            endif</l>
+<c></c>
+<l>        endif</l>
+<c></c>
+<l>    endif</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>* ============================================================</c>
+<c>* 39. 清理ShapeModel</c>
+<c>* ============================================================</c>
+<c></c>
+<l>clear_shape_model (PoseModelID)</l>
+</body>
+<docu id="GetArcTrack">
+<parameters>
+<parameter id="EndX"/>
+<parameter id="EndY"/>
+<parameter id="HorizontalAngleDeg"/>
+<parameter id="Image"/>
+<parameter id="StartX"/>
+<parameter id="StartY"/>
+<parameter id="TrackX"/>
+<parameter id="TrackY"/>
+</parameters>
+</docu>
+</procedure>
+</hdevelop>

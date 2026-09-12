@@ -1,0 +1,789 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hdevelop file_version="1.2" halcon_version="18.11.0.1">
+<procedure name="ST3">
+<interface>
+<io>
+<par name="Image" base_type="iconic" dimension="0"/>
+</io>
+<oo>
+<par name="ResultImage" base_type="iconic" dimension="0"/>
+</oo>
+<oc>
+<par name="DistanceMM" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>*===============================================================================</c>
+<c>* Procedure : ST3</c>
+<c>*</c>
+<c>* Iconic Input:</c>
+<c>*     Image</c>
+<c>*</c>
+<c>* Iconic Output:</c>
+<c>*     ResultImage</c>
+<c>*</c>
+<c>* Control Output:</c>
+<c>*     DistanceMM</c>
+<c>*</c>
+<c>*</c>
+<c>* 功能：</c>
+<c>*</c>
+<c>* B = 左侧白色材料下边缘</c>
+<c>*</c>
+<c>* C = 黑色圆柱下边缘</c>
+<c>*</c>
+<c>* B、C全部使用：</c>
+<c>*</c>
+<c>*     add_metrology_object_line_measure</c>
+<c>*</c>
+<c>* 不再使用：</c>
+<c>*</c>
+<c>*     edges_sub_pix</c>
+<c>*     contour筛选</c>
+<c>*     fit_line_contour_xld</c>
+<c>*</c>
+<c>*</c>
+<c>* 固定像素当量：</c>
+<c>*</c>
+<c>*     0.0186778 mm / pixel</c>
+<c>*</c>
+<c>*</c>
+<c>* 最终：</c>
+<c>*</c>
+<c>*     DistanceMM = B-C距离</c>
+<c>*</c>
+<c>*</c>
+<c>* ResultImage：</c>
+<c>*</c>
+<c>*     红色    = B边</c>
+<c>*     青色    = C边</c>
+<c>*     紫色    = 测量距离</c>
+<c>*</c>
+<c>*</c>
+<c>* 检测失败：</c>
+<c>*</c>
+<c>*     DistanceMM = -999.0</c>
+<c>*</c>
+<c>*</c>
+<c>* HALCON 18.11</c>
+<c>*===============================================================================</c>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 1. 初始化</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>DistanceMM := -999.0</l>
+<c></c>
+<l>MeasurePixelDistance := -1.0</l>
+<c></c>
+<l>WhiteOK := 0</l>
+<c></c>
+<l>BottomOK := 0</l>
+<c></c>
+<l>ResultOK := 0</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 2. 固定像素当量</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>MMPerPixel := 0.0186778</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 3. 获取图像尺寸</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>get_image_size (Image, Width, Height)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 4. 初始化显示对象</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>gen_empty_obj (WhiteLineDisplay)</l>
+<c></c>
+<l>gen_empty_obj (BottomLineDisplay)</l>
+<c></c>
+<l>gen_empty_obj (MeasureDistanceDisplay)</l>
+<c></c>
+<l>gen_empty_obj (MeasureTopCross)</l>
+<c></c>
+<l>gen_empty_obj (MeasureBottomCross)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 5. B边参数</c>
+<c>*</c>
+<c>* B：</c>
+<c>*</c>
+<c>* 左侧白色材料的下边缘</c>
+<c>*</c>
+<c>*</c>
+<c>* 当前大约：</c>
+<c>*</c>
+<c>* Row：</c>
+<c>*</c>
+<c>*     2380</c>
+<c>*</c>
+<c>* Column：</c>
+<c>*</c>
+<c>*     1960 ~ 2350</c>
+<c>*</c>
+<c>*</c>
+<c>* 使用一条水平的名义直线。</c>
+<c>*</c>
+<c>* MeasureLength1：</c>
+<c>*</c>
+<c>*     垂直于直线方向的搜索半长度</c>
+<c>*</c>
+<c>*     因为B比较稳定，所以设40 pixel。</c>
+<c>*</c>
+<c>*     即大约允许：</c>
+<c>*</c>
+<c>*         +/-40 pixel</c>
+<c>*</c>
+<c>*     对应：</c>
+<c>*</c>
+<c>*         +/-0.747 mm</c>
+<c>*</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>WhiteNominalRow1 := 2380.0</l>
+<c></c>
+<l>WhiteNominalCol1 := 1980.0</l>
+<c></c>
+<l>WhiteNominalRow2 := 2380.0</l>
+<c></c>
+<l>WhiteNominalCol2 := 2330.0</l>
+<c></c>
+<c></c>
+<l>WhiteMeasureLength1 := 40.0</l>
+<c></c>
+<l>WhiteMeasureLength2 := 6.0</l>
+<c></c>
+<l>WhiteMeasureSigma := 1.5</l>
+<c></c>
+<l>WhiteMeasureThreshold := 15.0</l>
+<c></c>
+<l>WhiteMeasureDistance := 12.0</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 6. B边总限制ROI</c>
+<c>*</c>
+<c>* Metrology本身已经有搜索区域。</c>
+<c>*</c>
+<c>* 这里再加一个较大的Domain限制，</c>
+<c>* 防止其他机械位置参与。</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>WhiteRoiRow1 := 2310</l>
+<c></c>
+<l>WhiteRoiCol1 := 1920</l>
+<c></c>
+<l>WhiteRoiRow2 := 2460</l>
+<c></c>
+<l>WhiteRoiCol2 := 2400</l>
+<c></c>
+<c></c>
+<l>gen_rectangle1 (WhiteROI, WhiteRoiRow1, WhiteRoiCol1, WhiteRoiRow2, WhiteRoiCol2)</l>
+<c></c>
+<l>reduce_domain (Image, WhiteROI, ImageWhite)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 7. 创建B边Metrology Model</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>create_metrology_model (WhiteMetrologyHandle)</l>
+<c></c>
+<l>set_metrology_model_image_size (WhiteMetrologyHandle, Width, Height)</l>
+<c></c>
+<c></c>
+<l>add_metrology_object_line_measure (WhiteMetrologyHandle, WhiteNominalRow1, WhiteNominalCol1, WhiteNominalRow2, WhiteNominalCol2, WhiteMeasureLength1, WhiteMeasureLength2, WhiteMeasureSigma, WhiteMeasureThreshold, [], [], WhiteIndex)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 8. B边Metrology参数</c>
+<c>*</c>
+<c>* uniform：</c>
+<c>*</c>
+<c>*     先不强制positive/negative，</c>
+<c>*     兼容现场灰度变化。</c>
+<c>*</c>
+<c>* all：</c>
+<c>*</c>
+<c>*     每个卡尺允许获得多个边缘，</c>
+<c>*     最后由Metrology几何模型统一拟合。</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>set_metrology_object_param (WhiteMetrologyHandle, WhiteIndex, 'measure_distance', WhiteMeasureDistance)</l>
+<c></c>
+<l>set_metrology_object_param (WhiteMetrologyHandle, WhiteIndex, 'measure_transition', 'uniform')</l>
+<c></c>
+<l>set_metrology_object_param (WhiteMetrologyHandle, WhiteIndex, 'measure_select', 'all')</l>
+<c></c>
+<l>set_metrology_object_param (WhiteMetrologyHandle, WhiteIndex, 'num_instances', 1)</l>
+<c></c>
+<l>set_metrology_object_param (WhiteMetrologyHandle, WhiteIndex, 'min_score', 0.40)</l>
+<c></c>
+<l>set_metrology_object_param (WhiteMetrologyHandle, WhiteIndex, 'distance_threshold', 4.0)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 9. 执行B边</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>apply_metrology_model (ImageWhite, WhiteMetrologyHandle)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 10. 获取B边</c>
+<c>*</c>
+<c>* Line参数：</c>
+<c>*</c>
+<c>* [RowBegin, ColBegin, RowEnd, ColEnd]</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>get_metrology_object_result (WhiteMetrologyHandle, WhiteIndex, 'all', 'result_type', 'all_param', WhiteResult)</l>
+<c></c>
+<l>tuple_length (WhiteResult, WhiteResultLength)</l>
+<c></c>
+<c></c>
+<l>WhiteRowBegin := 0.0</l>
+<c></c>
+<l>WhiteColBegin := 0.0</l>
+<c></c>
+<l>WhiteRowEnd := 0.0</l>
+<c></c>
+<l>WhiteColEnd := 0.0</l>
+<c></c>
+<l>WhiteMidRow := 0.0</l>
+<c></c>
+<l>WhiteMidCol := 0.0</l>
+<c></c>
+<c></c>
+<l>if (WhiteResultLength &gt;= 4)</l>
+<c></c>
+<l>    WhiteRowBegin := WhiteResult[0]</l>
+<c></c>
+<l>    WhiteColBegin := WhiteResult[1]</l>
+<c></c>
+<l>    WhiteRowEnd := WhiteResult[2]</l>
+<c></c>
+<l>    WhiteColEnd := WhiteResult[3]</l>
+<c></c>
+<c></c>
+<l>    WhiteMidRow := (WhiteRowBegin + WhiteRowEnd) * 0.5</l>
+<c></c>
+<l>    WhiteMidCol := (WhiteColBegin + WhiteColEnd) * 0.5</l>
+<c></c>
+<c></c>
+<l>    WhiteLineDR := WhiteRowEnd - WhiteRowBegin</l>
+<c></c>
+<l>    WhiteLineDC := WhiteColEnd - WhiteColBegin</l>
+<c></c>
+<c></c>
+<l>    if (abs(WhiteLineDC) &gt; 0.000001)</l>
+<c></c>
+<l>        WhiteSlope := abs(WhiteLineDR / WhiteLineDC)</l>
+<c></c>
+<l>    else</l>
+<c></c>
+<l>        WhiteSlope := 999.0</l>
+<c></c>
+<l>    endif</l>
+<c></c>
+<c></c>
+<c>    *===========================================================================</c>
+<c>    * 防止Metrology误找到明显倾斜的边。</c>
+<c>    *</c>
+<c>    * B理论上基本水平。</c>
+<c>    *===========================================================================</c>
+<c></c>
+<l>    if (WhiteSlope &lt;= 0.30)</l>
+<c></c>
+<l>        WhiteOK := 1</l>
+<c></c>
+<l>        get_metrology_object_result_contour (WhiteLineDisplay, WhiteMetrologyHandle, WhiteIndex, 'all', 2.0)</l>
+<c></c>
+<l>    endif</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 11. 清除B Metrology</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>clear_metrology_model (WhiteMetrologyHandle)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 12. C边参数</c>
+<c>*</c>
+<c>* C：</c>
+<c>*</c>
+<c>* 黑色圆柱下边缘。</c>
+<c>*</c>
+<c>*</c>
+<c>* 原位置：</c>
+<c>*</c>
+<c>* Row：</c>
+<c>*</c>
+<c>*     2505附近</c>
+<c>*</c>
+<c>* Column：</c>
+<c>*</c>
+<c>*     2600 ~ 3050</c>
+<c>*</c>
+<c>*</c>
+<c>* C的位置会发生轻微漂移，</c>
+<c>*</c>
+<c>* 所以这里重点扩大：</c>
+<c>*</c>
+<c>*     BottomMeasureLength1</c>
+<c>*</c>
+<c>*</c>
+<c>* 当前：</c>
+<c>*</c>
+<c>*     +/-90 pixel</c>
+<c>*</c>
+<c>*</c>
+<c>* 对应实际：</c>
+<c>*</c>
+<c>*     90 * 0.0186778</c>
+<c>*</c>
+<c>*     = 1.681 mm</c>
+<c>*</c>
+<c>*</c>
+<c>* 也就是说C边可以在名义位置上下约：</c>
+<c>*</c>
+<c>*     +/-1.68 mm</c>
+<c>*</c>
+<c>* 范围内变化。</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>BottomNominalRow1 := 2505.0</l>
+<c></c>
+<l>BottomNominalCol1 := 2620.0</l>
+<c></c>
+<l>BottomNominalRow2 := 2505.0</l>
+<c></c>
+<l>BottomNominalCol2 := 3030.0</l>
+<c></c>
+<c></c>
+<l>BottomMeasureLength1 := 90.0</l>
+<c></c>
+<l>BottomMeasureLength2 := 6.0</l>
+<c></c>
+<l>BottomMeasureSigma := 1.5</l>
+<c></c>
+<l>BottomMeasureThreshold := 12.0</l>
+<c></c>
+<l>BottomMeasureDistance := 12.0</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 13. C边总ROI</c>
+<c>*</c>
+<c>* 这里也进一步放宽。</c>
+<c>*</c>
+<c>* 原来大约：</c>
+<c>*</c>
+<c>* Row：</c>
+<c>*</c>
+<c>*     2460 ~ 2545</c>
+<c>*</c>
+<c>*</c>
+<c>* 现在：</c>
+<c>*</c>
+<c>*     2390 ~ 2620</c>
+<c>*</c>
+<c>*</c>
+<c>* 即使C上下移动，也不会离开Domain。</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>BottomRoiRow1 := 2390</l>
+<c></c>
+<l>BottomRoiCol1 := 2500</l>
+<c></c>
+<l>BottomRoiRow2 := 2620</l>
+<c></c>
+<l>BottomRoiCol2 := 3150</l>
+<c></c>
+<c></c>
+<l>gen_rectangle1 (BottomROI, BottomRoiRow1, BottomRoiCol1, BottomRoiRow2, BottomRoiCol2)</l>
+<c></c>
+<l>reduce_domain (Image, BottomROI, ImageBottom)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 14. 创建C边Metrology Model</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>create_metrology_model (BottomMetrologyHandle)</l>
+<c></c>
+<l>set_metrology_model_image_size (BottomMetrologyHandle, Width, Height)</l>
+<c></c>
+<c></c>
+<l>add_metrology_object_line_measure (BottomMetrologyHandle, BottomNominalRow1, BottomNominalCol1, BottomNominalRow2, BottomNominalCol2, BottomMeasureLength1, BottomMeasureLength2, BottomMeasureSigma, BottomMeasureThreshold, [], [], BottomIndex)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 15. C边Metrology参数</c>
+<c>*</c>
+<c>* C搜索范围比B明显更宽。</c>
+<c>*</c>
+<c>* 所以通过：</c>
+<c>*</c>
+<c>*     min_score</c>
+<c>*     distance_threshold</c>
+<c>*     最终Slope判断</c>
+<c>*</c>
+<c>* 再限制一次。</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>set_metrology_object_param (BottomMetrologyHandle, BottomIndex, 'measure_distance', BottomMeasureDistance)</l>
+<c></c>
+<l>set_metrology_object_param (BottomMetrologyHandle, BottomIndex, 'measure_transition', 'uniform')</l>
+<c></c>
+<l>set_metrology_object_param (BottomMetrologyHandle, BottomIndex, 'measure_select', 'all')</l>
+<c></c>
+<l>set_metrology_object_param (BottomMetrologyHandle, BottomIndex, 'num_instances', 1)</l>
+<c></c>
+<l>set_metrology_object_param (BottomMetrologyHandle, BottomIndex, 'min_score', 0.35)</l>
+<c></c>
+<l>set_metrology_object_param (BottomMetrologyHandle, BottomIndex, 'distance_threshold', 5.0)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 16. 执行C边</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>apply_metrology_model (ImageBottom, BottomMetrologyHandle)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 17. 获取C边结果</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>get_metrology_object_result (BottomMetrologyHandle, BottomIndex, 'all', 'result_type', 'all_param', BottomResult)</l>
+<c></c>
+<l>tuple_length (BottomResult, BottomResultLength)</l>
+<c></c>
+<c></c>
+<l>BottomRowBegin := 0.0</l>
+<c></c>
+<l>BottomColBegin := 0.0</l>
+<c></c>
+<l>BottomRowEnd := 0.0</l>
+<c></c>
+<l>BottomColEnd := 0.0</l>
+<c></c>
+<l>BottomMidRow := 0.0</l>
+<c></c>
+<l>BottomMidCol := 0.0</l>
+<c></c>
+<c></c>
+<l>if (BottomResultLength &gt;= 4)</l>
+<c></c>
+<l>    BottomRowBegin := BottomResult[0]</l>
+<c></c>
+<l>    BottomColBegin := BottomResult[1]</l>
+<c></c>
+<l>    BottomRowEnd := BottomResult[2]</l>
+<c></c>
+<l>    BottomColEnd := BottomResult[3]</l>
+<c></c>
+<c></c>
+<l>    BottomMidRow := (BottomRowBegin + BottomRowEnd) * 0.5</l>
+<c></c>
+<l>    BottomMidCol := (BottomColBegin + BottomColEnd) * 0.5</l>
+<c></c>
+<c></c>
+<l>    BottomLineDR := BottomRowEnd - BottomRowBegin</l>
+<c></c>
+<l>    BottomLineDC := BottomColEnd - BottomColBegin</l>
+<c></c>
+<c></c>
+<l>    if (abs(BottomLineDC) &gt; 0.000001)</l>
+<c></c>
+<l>        BottomSlope := abs(BottomLineDR / BottomLineDC)</l>
+<c></c>
+<l>    else</l>
+<c></c>
+<l>        BottomSlope := 999.0</l>
+<c></c>
+<l>    endif</l>
+<c></c>
+<c></c>
+<c>    *===========================================================================</c>
+<c>    * C理论上也应该基本水平。</c>
+<c>    *===========================================================================</c>
+<c></c>
+<l>    if (BottomSlope &lt;= 0.25)</l>
+<c></c>
+<l>        BottomOK := 1</l>
+<c></c>
+<l>        get_metrology_object_result_contour (BottomLineDisplay, BottomMetrologyHandle, BottomIndex, 'all', 2.0)</l>
+<c></c>
+<l>    endif</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 18. 清除C Metrology</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>clear_metrology_model (BottomMetrologyHandle)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 19. B-C距离</c>
+<c>*</c>
+<c>* 由于B和C在图像中的Column区域并不重叠，</c>
+<c>*</c>
+<c>* 当前保持原工艺算法：</c>
+<c>*</c>
+<c>*     使用两条拟合线各自中点的Row差</c>
+<c>*</c>
+<c>*</c>
+<c>* DistancePixel：</c>
+<c>*</c>
+<c>*     abs(C中点Row - B中点Row)</c>
+<c>*</c>
+<c>*</c>
+<c>* DistanceMM：</c>
+<c>*</c>
+<c>*     DistancePixel * 0.0186778</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>if ((WhiteOK == 1) and (BottomOK == 1))</l>
+<c></c>
+<l>    MeasurePixelDistance := abs(BottomMidRow - WhiteMidRow)</l>
+<c></c>
+<c></c>
+<l>    if (MeasurePixelDistance &gt; 0.0)</l>
+<c></c>
+<l>        DistanceMM := MeasurePixelDistance * MMPerPixel</l>
+<c></c>
+<l>        ResultOK := 1</l>
+<c></c>
+<l>    endif</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 20. 创建测量显示线</c>
+<c>*</c>
+<c>* B和C不在相同Column范围，</c>
+<c>*</c>
+<c>* 所以显示线放在B、C中点Column的平均位置。</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>if (ResultOK == 1)</l>
+<c></c>
+<l>    MeasureDisplayCol := (WhiteMidCol + BottomMidCol) * 0.5</l>
+<c></c>
+<c></c>
+<l>    gen_contour_polygon_xld (MeasureDistanceDisplay, [WhiteMidRow,BottomMidRow], [MeasureDisplayCol,MeasureDisplayCol])</l>
+<c></c>
+<c></c>
+<l>    gen_cross_contour_xld (MeasureTopCross, WhiteMidRow, MeasureDisplayCol, 30, 0.785398)</l>
+<c></c>
+<c></c>
+<l>    gen_cross_contour_xld (MeasureBottomCross, BottomMidRow, MeasureDisplayCol, 30, 0.785398)</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 21. 创建ResultImage</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>open_window (0, 0, Width, Height, 'root', 'invisible', '', ResultWindowHandle)</l>
+<c></c>
+<c></c>
+<l>set_part (ResultWindowHandle, 0, 0, Height - 1, Width - 1)</l>
+<c></c>
+<c></c>
+<l>disp_obj (Image, ResultWindowHandle)</l>
+<c></c>
+<c></c>
+<l>set_draw (ResultWindowHandle, 'margin')</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 22. 显示B边</c>
+<c>*</c>
+<c>* 红色</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>if (WhiteOK == 1)</l>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'red')</l>
+<c></c>
+<l>    set_line_width (ResultWindowHandle, 6)</l>
+<c></c>
+<l>    disp_obj (WhiteLineDisplay, ResultWindowHandle)</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 23. 显示C边</c>
+<c>*</c>
+<c>* 青色</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>if (BottomOK == 1)</l>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'cyan')</l>
+<c></c>
+<l>    set_line_width (ResultWindowHandle, 6)</l>
+<c></c>
+<l>    disp_obj (BottomLineDisplay, ResultWindowHandle)</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 24. 显示B-C测量距离</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>if (ResultOK == 1)</l>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'magenta')</l>
+<c></c>
+<l>    set_line_width (ResultWindowHandle, 5)</l>
+<c></c>
+<l>    disp_obj (MeasureDistanceDisplay, ResultWindowHandle)</l>
+<c></c>
+<c></c>
+<l>    set_line_width (ResultWindowHandle, 4)</l>
+<c></c>
+<l>    disp_obj (MeasureTopCross, ResultWindowHandle)</l>
+<c></c>
+<l>    disp_obj (MeasureBottomCross, ResultWindowHandle)</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 25. 设置文字字体</c>
+<c>*</c>
+<c>* 当前图像5472 x 3648。</c>
+<c>*</c>
+<c>* 在25%显示时80px字体比较合适。</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>TextFont := 'Arial-Bold-80'</l>
+<c></c>
+<l>set_font (ResultWindowHandle, TextFont)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 26. 显示结果</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>TextRow := 80</l>
+<c></c>
+<l>TextCol := 80</l>
+<c></c>
+<l>TextSpacing := 110</l>
+<c></c>
+<c></c>
+<l>if (ResultOK == 1)</l>
+<c></c>
+<c>    *===========================================================================</c>
+<c>    * OK</c>
+<c>    *===========================================================================</c>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'green')</l>
+<c></c>
+<l>    set_tposition (ResultWindowHandle, TextRow, TextCol)</l>
+<c></c>
+<l>    write_string (ResultWindowHandle, 'ST3 Measure OK')</l>
+<c></c>
+<c></c>
+<l>    TextRow := TextRow + TextSpacing</l>
+<c></c>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'white')</l>
+<c></c>
+<l>    set_tposition (ResultWindowHandle, TextRow, TextCol)</l>
+<c></c>
+<l>    write_string (ResultWindowHandle, 'Distance: ' + DistanceMM$'.3f' + ' mm')</l>
+<c></c>
+<c></c>
+<l>    TextRow := TextRow + TextSpacing</l>
+<c></c>
+<c></c>
+<l>    set_tposition (ResultWindowHandle, TextRow, TextCol)</l>
+<c></c>
+<l>    write_string (ResultWindowHandle, 'Pixel: ' + MeasurePixelDistance$'.2f' + ' px')</l>
+<c></c>
+<l>else</l>
+<c></c>
+<c>    *===========================================================================</c>
+<c>    * NG</c>
+<c>    *===========================================================================</c>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'red')</l>
+<c></c>
+<l>    set_tposition (ResultWindowHandle, TextRow, TextCol)</l>
+<c></c>
+<l>    write_string (ResultWindowHandle, 'ST3 Measure NG')</l>
+<c></c>
+<c></c>
+<l>    TextRow := TextRow + TextSpacing</l>
+<c></c>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'white')</l>
+<c></c>
+<l>    set_tposition (ResultWindowHandle, TextRow, TextCol)</l>
+<c></c>
+<l>    write_string (ResultWindowHandle, 'Distance: --')</l>
+<c></c>
+<c></c>
+<l>    TextRow := TextRow + TextSpacing</l>
+<c></c>
+<c></c>
+<l>    set_tposition (ResultWindowHandle, TextRow, TextCol)</l>
+<c></c>
+<l>    write_string (ResultWindowHandle, 'B Found: ' + WhiteOK)</l>
+<c></c>
+<c></c>
+<l>    TextRow := TextRow + TextSpacing</l>
+<c></c>
+<c></c>
+<l>    set_tposition (ResultWindowHandle, TextRow, TextCol)</l>
+<c></c>
+<l>    write_string (ResultWindowHandle, 'C Found: ' + BottomOK)</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 27. Window -&gt; ResultImage</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>dump_window_image (ResultImage, ResultWindowHandle)</l>
+<c></c>
+<c></c>
+<l>close_window (ResultWindowHandle)</l>
+</body>
+<docu id="ST3">
+<parameters>
+<parameter id="DistanceMM"/>
+<parameter id="Image"/>
+<parameter id="ResultImage"/>
+</parameters>
+</docu>
+</procedure>
+</hdevelop>

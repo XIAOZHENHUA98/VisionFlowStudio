@@ -15,8 +15,10 @@
  </UL>
  <LI><OBJECT type="text/sitemap"><param name="Name" value="图像与视觉"><param name="Local" value="manual.html#camera"></OBJECT>
  <UL>
-  <LI><OBJECT type="text/sitemap"><param name="Name" value="工业相机管理"><param name="Local" value="manual.html#camera"></OBJECT>
+ <LI><OBJECT type="text/sitemap"><param name="Name" value="工业相机管理"><param name="Local" value="manual.html#camera"></OBJECT>
+  <LI><OBJECT type="text/sitemap"><param name="Name" value="光源控制器与采图联动"><param name="Local" value="manual.html#lighting"></OBJECT>
   <LI><OBJECT type="text/sitemap"><param name="Name" value="VisionMaster / VisionPro / HALCON"><param name="Local" value="manual.html#vision"></OBJECT>
+  <LI><OBJECT type="text/sitemap"><param name="Name" value="YOLO 深度学习、标注与训练"><param name="Local" value="manual.html#deep-learning"></OBJECT>
   <LI><OBJECT type="text/sitemap"><param name="Name" value="图像与结果显示"><param name="Local" value="manual.html#image"></OBJECT>
  </UL>
  <LI><OBJECT type="text/sitemap"><param name="Name" value="自动化与扩展"><param name="Local" value="manual.html#communication"></OBJECT>
@@ -27,6 +29,7 @@
  </UL>
  <LI><OBJECT type="text/sitemap"><param name="Name" value="管理与参考"><param name="Local" value="manual.html#settings"></OBJECT>
  <UL>
+  <LI><OBJECT type="text/sitemap"><param name="Name" value="生产运行界面与设计器"><param name="Local" value="manual.html#runtime"></OBJECT>
   <LI><OBJECT type="text/sitemap"><param name="Name" value="系统设置"><param name="Local" value="manual.html#settings"></OBJECT>
   <LI><OBJECT type="text/sitemap"><param name="Name" value="加密、保存与备份"><param name="Local" value="manual.html#security"></OBJECT>
   <LI><OBJECT type="text/sitemap"><param name="Name" value="故障排查"><param name="Local" value="manual.html#troubleshooting"></OBJECT>

@@ -45,6 +45,8 @@ namespace VisionFlowStudio.App
 
             var viewer = new VisionImageViewer();
             viewer.SetBinding(VisionImageViewer.SourceProperty, new Binding("Source"));
+            viewer.SetBinding(VisionImageViewer.DetectionsProperty, new Binding("Detections"));
+            viewer.SetBinding(VisionImageViewer.OverlaysProperty, new Binding("Overlays"));
             Grid.SetRow(viewer, 1);
             root.Children.Add(viewer);
 

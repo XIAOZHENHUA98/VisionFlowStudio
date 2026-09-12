@@ -1,0 +1,703 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hdevelop file_version="1.2" halcon_version="18.11.0.1">
+<procedure name="ST2">
+<interface>
+<io>
+<par name="Image" base_type="iconic" dimension="0"/>
+</io>
+<oo>
+<par name="ResultImage" base_type="iconic" dimension="0"/>
+</oo>
+<oc>
+<par name="CircleX" base_type="ctrl" dimension="0"/>
+<par name="CircleY" base_type="ctrl" dimension="0"/>
+<par name="Angle" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>*===============================================================================</c>
+<c>* Procedure : ST2</c>
+<c>*</c>
+<c>* Iconic Input:</c>
+<c>*     Image</c>
+<c>*</c>
+<c>* Iconic Output:</c>
+<c>*     ResultImage</c>
+<c>*</c>
+<c>* Control Output:</c>
+<c>*     CircleX</c>
+<c>*     CircleY</c>
+<c>*     Angle</c>
+<c>*</c>
+<c>* 坐标系：</c>
+<c>*</c>
+<c>*                 X+</c>
+<c>*                 ↑</c>
+<c>*                 |</c>
+<c>*                 |</c>
+<c>*          Y+ ←---O</c>
+<c>*</c>
+<c>* O = 大圆圆心</c>
+<c>*</c>
+<c>* 图像上方 = X+</c>
+<c>* 图像左侧 = Y+</c>
+<c>*</c>
+<c>* 比例：</c>
+<c>*     0.02988 mm / pixel</c>
+<c>*</c>
+<c>* CircleX / CircleY：</c>
+<c>*     右上零件下面圆弧圆心</c>
+<c>*</c>
+<c>* Angle：</c>
+<c>*     长边与图像水平线的最小夹角</c>
+<c>*</c>
+<c>*     水平 = 0°</c>
+<c>*     竖直 = 90°</c>
+<c>*</c>
+<c>* HALCON 18.11</c>
+<c>*===============================================================================</c>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 1. 初始化输出</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>CircleX := -999.0</l>
+<l>CircleY := -999.0</l>
+<l>Angle := -999.0</l>
+<c></c>
+<l>StatusText := 'NG'</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 2. 固定像素比例</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>MmPerPixel := 0.02988</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 3. 获取图像尺寸</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>get_image_size (Image, Width, Height)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 4. 大参考圆参数</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>RefNominalRow := 2219.0</l>
+<l>RefNominalCol := 2571.0</l>
+<l>RefNominalRadius := 951.0</l>
+<c></c>
+<l>RefMeasureLength1 := 90.0</l>
+<l>RefMeasureLength2 := 6.0</l>
+<l>RefMeasureSigma := 1.5</l>
+<l>RefMeasureThreshold := 25.0</l>
+<l>RefMeasureDistance := 25.0</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 5. 大圆 ROI</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>RefRoiRow1 := 1100</l>
+<l>RefRoiCol1 := 1450</l>
+<l>RefRoiRow2 := 3350</l>
+<l>RefRoiCol2 := 3750</l>
+<c></c>
+<l>gen_rectangle1 (RefROI, RefRoiRow1, RefRoiCol1, RefRoiRow2, RefRoiCol2)</l>
+<c></c>
+<l>reduce_domain (Image, RefROI, ImageRef)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 6. 创建大圆 Metrology Model</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>create_metrology_model (RefMetrologyHandle)</l>
+<c></c>
+<l>set_metrology_model_image_size (RefMetrologyHandle, Width, Height)</l>
+<c></c>
+<l>add_metrology_object_circle_measure (RefMetrologyHandle, RefNominalRow, RefNominalCol, RefNominalRadius, RefMeasureLength1, RefMeasureLength2, RefMeasureSigma, RefMeasureThreshold, [], [], RefIndex)</l>
+<c></c>
+<l>set_metrology_object_param (RefMetrologyHandle, RefIndex, 'measure_distance', RefMeasureDistance)</l>
+<c></c>
+<l>set_metrology_object_param (RefMetrologyHandle, RefIndex, 'measure_transition', 'negative')</l>
+<c></c>
+<l>set_metrology_object_param (RefMetrologyHandle, RefIndex, 'measure_select', 'all')</l>
+<c></c>
+<l>set_metrology_object_param (RefMetrologyHandle, RefIndex, 'num_instances', 1)</l>
+<c></c>
+<l>set_metrology_object_param (RefMetrologyHandle, RefIndex, 'min_score', 0.35)</l>
+<c></c>
+<l>set_metrology_object_param (RefMetrologyHandle, RefIndex, 'distance_threshold', 6.0)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 7. 执行大圆测量</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>apply_metrology_model (ImageRef, RefMetrologyHandle)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 8. 获取大圆结果</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>get_metrology_object_result (RefMetrologyHandle, RefIndex, 'all', 'result_type', 'all_param', RefResult)</l>
+<c></c>
+<l>tuple_length (RefResult, RefResultLength)</l>
+<c></c>
+<l>RefValid := 0</l>
+<c></c>
+<l>RefRow := 0.0</l>
+<l>RefCol := 0.0</l>
+<l>RefRadius := 0.0</l>
+<c></c>
+<c></c>
+<l>if (RefResultLength &gt;= 3)</l>
+<c></c>
+<l>    RefRow := RefResult[0]</l>
+<c></c>
+<l>    RefCol := RefResult[1]</l>
+<c></c>
+<l>    RefRadius := RefResult[2]</l>
+<c></c>
+<l>    RefValid := 1</l>
+<c></c>
+<l>    get_metrology_object_result_contour (RefContour, RefMetrologyHandle, RefIndex, 'all', 2.0)</l>
+<c></c>
+<l>    gen_cross_contour_xld (RefCross, RefRow, RefCol, 100, 0)</l>
+<c></c>
+<l>else</l>
+<c></c>
+<l>    gen_circle_contour_xld (RefContour, RefNominalRow, RefNominalCol, RefNominalRadius, 0, 6.283185307, 'positive', 2.0)</l>
+<c></c>
+<l>    gen_cross_contour_xld (RefCross, RefNominalRow, RefNominalCol, 100, 0)</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 9. 清除大圆 Metrology Model</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>clear_metrology_model (RefMetrologyHandle)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 10. 右上零件总 ROI</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>PartRoiRow1 := 250</l>
+<l>PartRoiCol1 := 2200</l>
+<l>PartRoiRow2 := 1500</l>
+<l>PartRoiCol2 := 3500</l>
+<c></c>
+<l>gen_rectangle1 (PartROI, PartRoiRow1, PartRoiCol1, PartRoiRow2, PartRoiCol2)</l>
+<c></c>
+<l>reduce_domain (Image, PartROI, ImagePart)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 11. 下面圆弧参数</c>
+<c>*</c>
+<c>* 搜索范围较大，用于兼容右上零件轻微位置变化</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>BottomNominalRow := 987.0</l>
+<l>BottomNominalCol := 2899.0</l>
+<l>BottomNominalRadius := 218.0</l>
+<c></c>
+<l>BottomMeasureLength1 := 130.0</l>
+<l>BottomMeasureLength2 := 6.0</l>
+<l>BottomMeasureSigma := 1.5</l>
+<l>BottomMeasureThreshold := 22.0</l>
+<l>BottomMeasureDistance := 10.0</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 12. 长边初始位置</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>LineNominalRow1 := 520.0</l>
+<l>LineNominalCol1 := 2510.0</l>
+<c></c>
+<l>LineNominalRow2 := 930.0</l>
+<l>LineNominalCol2 := 2665.0</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 13. 长边搜索参数</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>LineMeasureLength1 := 120.0</l>
+<l>LineMeasureLength2 := 7.0</l>
+<l>LineMeasureSigma := 1.5</l>
+<l>LineMeasureThreshold := 25.0</l>
+<l>LineMeasureDistance := 12.0</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 14. 创建右上零件 Metrology Model</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>create_metrology_model (PartMetrologyHandle)</l>
+<c></c>
+<l>set_metrology_model_image_size (PartMetrologyHandle, Width, Height)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 15. 添加下面圆弧</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>add_metrology_object_circle_measure (PartMetrologyHandle, BottomNominalRow, BottomNominalCol, BottomNominalRadius, BottomMeasureLength1, BottomMeasureLength2, BottomMeasureSigma, BottomMeasureThreshold, [], [], BottomIndex)</l>
+<c></c>
+<l>set_metrology_object_param (PartMetrologyHandle, BottomIndex, 'measure_distance', BottomMeasureDistance)</l>
+<c></c>
+<l>set_metrology_object_param (PartMetrologyHandle, BottomIndex, 'measure_transition', 'negative')</l>
+<c></c>
+<l>set_metrology_object_param (PartMetrologyHandle, BottomIndex, 'measure_select', 'all')</l>
+<c></c>
+<l>set_metrology_object_param (PartMetrologyHandle, BottomIndex, 'num_instances', 1)</l>
+<c></c>
+<l>set_metrology_object_param (PartMetrologyHandle, BottomIndex, 'min_score', 0.20)</l>
+<c></c>
+<l>set_metrology_object_param (PartMetrologyHandle, BottomIndex, 'distance_threshold', 6.0)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 16. 添加长边</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>add_metrology_object_line_measure (PartMetrologyHandle, LineNominalRow1, LineNominalCol1, LineNominalRow2, LineNominalCol2, LineMeasureLength1, LineMeasureLength2, LineMeasureSigma, LineMeasureThreshold, [], [], LineIndex)</l>
+<c></c>
+<l>set_metrology_object_param (PartMetrologyHandle, LineIndex, 'measure_distance', LineMeasureDistance)</l>
+<c></c>
+<l>set_metrology_object_param (PartMetrologyHandle, LineIndex, 'measure_transition', 'uniform')</l>
+<c></c>
+<l>set_metrology_object_param (PartMetrologyHandle, LineIndex, 'measure_select', 'all')</l>
+<c></c>
+<l>set_metrology_object_param (PartMetrologyHandle, LineIndex, 'num_instances', 1)</l>
+<c></c>
+<l>set_metrology_object_param (PartMetrologyHandle, LineIndex, 'min_score', 0.35)</l>
+<c></c>
+<l>set_metrology_object_param (PartMetrologyHandle, LineIndex, 'distance_threshold', 5.0)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 17. 执行右上零件测量</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>apply_metrology_model (ImagePart, PartMetrologyHandle)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 18. 获取下面圆结果</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>get_metrology_object_result (PartMetrologyHandle, BottomIndex, 'all', 'result_type', 'all_param', BottomResult)</l>
+<c></c>
+<l>tuple_length (BottomResult, BottomResultLength)</l>
+<c></c>
+<l>BottomValid := 0</l>
+<c></c>
+<l>BottomRow := 0.0</l>
+<l>BottomCol := 0.0</l>
+<l>BottomRadius := 0.0</l>
+<c></c>
+<c></c>
+<l>if (BottomResultLength &gt;= 3)</l>
+<c></c>
+<l>    BottomRow := BottomResult[0]</l>
+<c></c>
+<l>    BottomCol := BottomResult[1]</l>
+<c></c>
+<l>    BottomRadius := BottomResult[2]</l>
+<c></c>
+<l>    BottomValid := 1</l>
+<c></c>
+<l>    get_metrology_object_result_contour (BottomContour, PartMetrologyHandle, BottomIndex, 'all', 2.0)</l>
+<c></c>
+<l>    gen_cross_contour_xld (BottomCross, BottomRow, BottomCol, 60, 0)</l>
+<c></c>
+<l>else</l>
+<c></c>
+<l>    gen_circle_contour_xld (BottomContour, BottomNominalRow, BottomNominalCol, BottomNominalRadius, 0, 6.283185307, 'positive', 2.0)</l>
+<c></c>
+<l>    gen_cross_contour_xld (BottomCross, BottomNominalRow, BottomNominalCol, 60, 0)</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 19. 获取长边结果</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>get_metrology_object_result (PartMetrologyHandle, LineIndex, 'all', 'result_type', 'all_param', LineResult)</l>
+<c></c>
+<l>tuple_length (LineResult, LineResultLength)</l>
+<c></c>
+<l>LineValid := 0</l>
+<c></c>
+<l>LineRow1 := 0.0</l>
+<l>LineCol1 := 0.0</l>
+<l>LineRow2 := 0.0</l>
+<l>LineCol2 := 0.0</l>
+<c></c>
+<c></c>
+<l>if (LineResultLength &gt;= 4)</l>
+<c></c>
+<l>    LineRow1 := LineResult[0]</l>
+<c></c>
+<l>    LineCol1 := LineResult[1]</l>
+<c></c>
+<l>    LineRow2 := LineResult[2]</l>
+<c></c>
+<l>    LineCol2 := LineResult[3]</l>
+<c></c>
+<l>    LineValid := 1</l>
+<c></c>
+<l>    get_metrology_object_result_contour (LineContour, PartMetrologyHandle, LineIndex, 'all', 2.0)</l>
+<c></c>
+<l>else</l>
+<c></c>
+<l>    gen_contour_polygon_xld (LineContour, [LineNominalRow1, LineNominalRow2], [LineNominalCol1, LineNominalCol2])</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 20. 清除 Metrology Model</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>clear_metrology_model (PartMetrologyHandle)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 21. 圆心坐标转换</c>
+<c>*</c>
+<c>* X：上+</c>
+<c>* Y：左+</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>if (RefValid == 1 and BottomValid == 1)</l>
+<c></c>
+<l>    CircleX := (RefRow - BottomRow) * MmPerPixel</l>
+<c></c>
+<l>    CircleY := (RefCol - BottomCol) * MmPerPixel</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 22. 计算长边与水平线夹角</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>if (LineValid == 1)</l>
+<c></c>
+<l>    DeltaRow := LineRow2 - LineRow1</l>
+<c></c>
+<l>    DeltaCol := LineCol2 - LineCol1</l>
+<c></c>
+<l>    LineLength := sqrt(DeltaRow * DeltaRow + DeltaCol * DeltaCol)</l>
+<c></c>
+<c></c>
+<l>    if (LineLength &gt; 1.0)</l>
+<c></c>
+<l>        Angle := deg(atan2(abs(DeltaRow), abs(DeltaCol)))</l>
+<c></c>
+<l>    endif</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 23. 检测状态</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>if (RefValid == 1 and BottomValid == 1 and LineValid == 1)</l>
+<c></c>
+<l>    StatusText := 'OK'</l>
+<c></c>
+<l>else</l>
+<c></c>
+<l>    StatusText := 'NG'</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 24. 生成延长检测线和水平参考线</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>if (LineValid == 1)</l>
+<c></c>
+<l>    LineCenterRow := (LineRow1 + LineRow2) / 2.0</l>
+<c></c>
+<l>    LineCenterCol := (LineCol1 + LineCol2) / 2.0</l>
+<c></c>
+<l>    RawDR := LineRow2 - LineRow1</l>
+<c></c>
+<l>    RawDC := LineCol2 - LineCol1</l>
+<c></c>
+<l>    RawLength := sqrt(RawDR * RawDR + RawDC * RawDC)</l>
+<c></c>
+<c></c>
+<l>    if (RawLength &gt; 1.0)</l>
+<c></c>
+<l>        RawUnitRow := RawDR / RawLength</l>
+<c></c>
+<l>        RawUnitCol := RawDC / RawLength</l>
+<c></c>
+<c></c>
+<l>        DisplayLength := 700.0</l>
+<c></c>
+<c></c>
+<l>        DisplayRow1 := LineCenterRow - RawUnitRow * DisplayLength / 2.0</l>
+<c></c>
+<l>        DisplayCol1 := LineCenterCol - RawUnitCol * DisplayLength / 2.0</l>
+<c></c>
+<l>        DisplayRow2 := LineCenterRow + RawUnitRow * DisplayLength / 2.0</l>
+<c></c>
+<l>        DisplayCol2 := LineCenterCol + RawUnitCol * DisplayLength / 2.0</l>
+<c></c>
+<c></c>
+<l>        gen_contour_polygon_xld (ExtendedLine, [DisplayRow1, DisplayRow2], [DisplayCol1, DisplayCol2])</l>
+<c></c>
+<c></c>
+<l>        HorizontalLength := 700.0</l>
+<c></c>
+<l>        HorizontalRow1 := LineCenterRow</l>
+<c></c>
+<l>        HorizontalCol1 := LineCenterCol - HorizontalLength / 2.0</l>
+<c></c>
+<l>        HorizontalRow2 := LineCenterRow</l>
+<c></c>
+<l>        HorizontalCol2 := LineCenterCol + HorizontalLength / 2.0</l>
+<c></c>
+<c></c>
+<l>        gen_contour_polygon_xld (HorizontalReference, [HorizontalRow1, HorizontalRow2], [HorizontalCol1, HorizontalCol2])</l>
+<c></c>
+<l>    else</l>
+<c></c>
+<l>        gen_empty_obj (ExtendedLine)</l>
+<c></c>
+<l>        gen_empty_obj (HorizontalReference)</l>
+<c></c>
+<l>    endif</l>
+<c></c>
+<l>else</l>
+<c></c>
+<l>    gen_empty_obj (ExtendedLine)</l>
+<c></c>
+<l>    gen_empty_obj (HorizontalReference)</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 25. 渲染结果图像</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>open_window (0, 0, Width, Height, 'root', 'invisible', '', ResultWindowHandle)</l>
+<c></c>
+<l>set_part (ResultWindowHandle, 0, 0, Height - 1, Width - 1)</l>
+<c></c>
+<l>disp_obj (Image, ResultWindowHandle)</l>
+<c></c>
+<l>set_draw (ResultWindowHandle, 'margin')</l>
+<c></c>
+<l>set_line_width (ResultWindowHandle, 5)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 26. 设置结果文字字体</c>
+<c>*</c>
+<c>* !!! 字体大小就在这里调整 !!!</c>
+<c>*</c>
+<c>* 当前：</c>
+<c>*</c>
+<c>*     Arial</c>
+<c>*     Bold</c>
+<c>*     80 pixel</c>
+<c>*</c>
+<c>* 如果还嫌小：</c>
+<c>*</c>
+<c>*     'Arial-Bold-100'</c>
+<c>*</c>
+<c>* 如果嫌大：</c>
+<c>*</c>
+<c>*     'Arial-Bold-60'</c>
+<c>*</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>TextFont := 'Arial-Bold-80'</l>
+<c></c>
+<l>set_font (ResultWindowHandle, TextFont)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 27. 绘制大圆</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>if (RefValid == 1)</l>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'green')</l>
+<c></c>
+<l>else</l>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'red')</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<l>disp_obj (RefContour, ResultWindowHandle)</l>
+<c></c>
+<l>disp_obj (RefCross, ResultWindowHandle)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 28. 绘制小圆</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>if (BottomValid == 1)</l>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'cyan')</l>
+<c></c>
+<l>else</l>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'red')</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<l>disp_obj (BottomContour, ResultWindowHandle)</l>
+<c></c>
+<l>disp_obj (BottomCross, ResultWindowHandle)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 29. 绘制长边</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>if (LineValid == 1)</l>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'magenta')</l>
+<c></c>
+<l>else</l>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'red')</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<l>disp_obj (LineContour, ResultWindowHandle)</l>
+<c></c>
+<l>disp_obj (ExtendedLine, ResultWindowHandle)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 30. 绘制水平参考线</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>set_color (ResultWindowHandle, 'yellow')</l>
+<c></c>
+<l>disp_obj (HorizontalReference, ResultWindowHandle)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 31. 绘制文字结果</c>
+<c>*</c>
+<c>* 字号为80以后，行距也要同步增大</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>TextRow := 80</l>
+<c></c>
+<l>TextCol := 80</l>
+<c></c>
+<l>TextSpacing := 100</l>
+<c></c>
+<c></c>
+<l>if (StatusText == 'OK')</l>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'green')</l>
+<c></c>
+<l>else</l>
+<c></c>
+<l>    set_color (ResultWindowHandle, 'red')</l>
+<c></c>
+<l>endif</l>
+<c></c>
+<c></c>
+<l>set_tposition (ResultWindowHandle, TextRow, TextCol)</l>
+<c></c>
+<l>write_string (ResultWindowHandle, 'Status: ' + StatusText)</l>
+<c></c>
+<c></c>
+<l>set_color (ResultWindowHandle, 'white')</l>
+<c></c>
+<c></c>
+<l>TextRow := TextRow + TextSpacing</l>
+<c></c>
+<l>set_tposition (ResultWindowHandle, TextRow, TextCol)</l>
+<c></c>
+<l>write_string (ResultWindowHandle, 'X: ' + CircleX$'.3f' + ' mm')</l>
+<c></c>
+<c></c>
+<l>TextRow := TextRow + TextSpacing</l>
+<c></c>
+<l>set_tposition (ResultWindowHandle, TextRow, TextCol)</l>
+<c></c>
+<l>write_string (ResultWindowHandle, 'Y: ' + CircleY$'.3f' + ' mm')</l>
+<c></c>
+<c></c>
+<l>TextRow := TextRow + TextSpacing</l>
+<c></c>
+<l>set_tposition (ResultWindowHandle, TextRow, TextCol)</l>
+<c></c>
+<l>write_string (ResultWindowHandle, 'Angle: ' + Angle$'.3f' + ' deg')</l>
+<c></c>
+<c></c>
+<l>TextRow := TextRow + TextSpacing</l>
+<c></c>
+<l>set_tposition (ResultWindowHandle, TextRow, TextCol)</l>
+<c></c>
+<l>write_string (ResultWindowHandle, 'Ref: ' + RefValid)</l>
+<c></c>
+<c></c>
+<l>TextRow := TextRow + TextSpacing</l>
+<c></c>
+<l>set_tposition (ResultWindowHandle, TextRow, TextCol)</l>
+<c></c>
+<l>write_string (ResultWindowHandle, 'Circle: ' + BottomValid)</l>
+<c></c>
+<c></c>
+<l>TextRow := TextRow + TextSpacing</l>
+<c></c>
+<l>set_tposition (ResultWindowHandle, TextRow, TextCol)</l>
+<c></c>
+<l>write_string (ResultWindowHandle, 'Line: ' + LineValid)</l>
+<c></c>
+<c></c>
+<c>*===============================================================================</c>
+<c>* 32. Window -&gt; ResultImage</c>
+<c>*===============================================================================</c>
+<c></c>
+<l>dump_window_image (ResultImage, ResultWindowHandle)</l>
+<c></c>
+<l>close_window (ResultWindowHandle)</l>
+</body>
+<docu id="ST2">
+<parameters>
+<parameter id="Angle"/>
+<parameter id="CircleX"/>
+<parameter id="CircleY"/>
+<parameter id="Image"/>
+<parameter id="ResultImage"/>
+</parameters>
+</docu>
+</procedure>
+</hdevelop>

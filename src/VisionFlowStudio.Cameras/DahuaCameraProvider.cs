@@ -11,9 +11,11 @@ namespace VisionFlowStudio.Cameras
     {
         private const string RuntimeDirectory = @"D:\Program Files\MV Viewer\Runtime\x64";
         private MyCamera _camera;
+        private CameraDeviceInfo _connectedDevice;
         private CameraSettings _settings = new CameraSettings();
         public string Vendor { get { return "Dahua"; } }
         public bool IsConnected { get; private set; }
+        public CameraDeviceInfo ConnectedDevice { get { return CloneDevice(_connectedDevice); } }
 
         public IReadOnlyList<CameraDeviceInfo> Enumerate()
         {
@@ -32,7 +34,10 @@ namespace VisionFlowStudio.Cameras
             EnsureOk(_camera.IMV_CreateHandle(IMVDefine.IMV_ECreateHandleMode.modeByIndex, index), "创建大华相机句柄");
             EnsureOk(_camera.IMV_Open(), "打开大华相机");
             _camera.IMV_SetEnumFeatureSymbol("TriggerMode", "Off");
-            EnsureOk(_camera.IMV_StartGrabbing(), "启动大华采集"); IsConnected = true;
+            EnsureOk(_camera.IMV_StartGrabbing(), "启动大华采集");
+            var selected = devices[index];
+            _connectedDevice = new CameraDeviceInfo { Vendor = Vendor, DeviceId = selected.serialNumber, SerialNumber = selected.serialNumber, DisplayName = selected.cameraName };
+            IsConnected = true;
         }
 
         public CameraSettings GetSettings()
@@ -100,7 +105,7 @@ namespace VisionFlowStudio.Cameras
             finally { _camera.IMV_ReleaseFrame(ref frame); }
         }
 
-        public void Disconnect() { if (_camera == null) return; try { if (_camera.IMV_IsGrabbing()) _camera.IMV_StopGrabbing(); if (_camera.IMV_IsOpen()) _camera.IMV_Close(); _camera.IMV_DestroyHandle(); } finally { _camera = null; IsConnected = false; } }
+        public void Disconnect() { if (_camera == null) { _connectedDevice = null; IsConnected = false; return; } try { if (_camera.IMV_IsGrabbing()) _camera.IMV_StopGrabbing(); if (_camera.IMV_IsOpen()) _camera.IMV_Close(); _camera.IMV_DestroyHandle(); } finally { _camera = null; _connectedDevice = null; IsConnected = false; } }
         private static List<IMVDefine.IMV_DeviceInfo> GetNativeDevices()
         {
             var native = new IMVDefine.IMV_DeviceList(); EnsureOk(MyCamera.IMV_EnumDevices(ref native, (uint)IMVDefine.IMV_EInterfaceType.interfaceTypeAll), "枚举大华相机");
@@ -116,6 +121,7 @@ namespace VisionFlowStudio.Cameras
         private static void EnsureRuntime() { var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty; if (path.IndexOf(RuntimeDirectory, StringComparison.OrdinalIgnoreCase) < 0) Environment.SetEnvironmentVariable("PATH", RuntimeDirectory + ";" + path); }
         private void EnsureConnected() { if (!IsConnected || _camera == null) throw new InvalidOperationException("大华相机未连接"); }
         private void ExecuteUserSet(string userSet, string command) { EnsureConnected(); var value = string.IsNullOrWhiteSpace(userSet) ? "UserSet1" : userSet; var wasGrabbing = _camera.IMV_IsGrabbing(); if (wasGrabbing) _camera.IMV_StopGrabbing(); try { EnsureOk(_camera.IMV_SetEnumFeatureSymbol("UserSetSelector", value), "选择大华 UserSet"); EnsureOk(_camera.IMV_ExecuteCommandFeature(command), "执行大华 " + command); _settings.UserSet = value; } finally { if (wasGrabbing) EnsureOk(_camera.IMV_StartGrabbing(), "恢复大华采集"); } }
+        private static CameraDeviceInfo CloneDevice(CameraDeviceInfo value) { return value == null ? null : new CameraDeviceInfo { Vendor = value.Vendor, DeviceId = value.DeviceId, DisplayName = value.DisplayName, SerialNumber = value.SerialNumber, IpAddress = value.IpAddress }; }
         private static CameraSettings CloneSettings(CameraSettings value) { return new CameraSettings { ExposureUs = value.ExposureUs, Gain = value.Gain, TriggerMode = value.TriggerMode, TriggerSource = value.TriggerSource, PixelFormat = value.PixelFormat, FrameRate = value.FrameRate, FrameRateEnabled = value.FrameRateEnabled, UserSet = value.UserSet }; }
         private static void EnsureOk(int code, string operation) { if (code != IMVDefine.IMV_OK) throw new InvalidOperationException(string.Format("{0}失败，MVSDK=0x{1:X8}", operation, code)); }
         public void Dispose() { Disconnect(); }
