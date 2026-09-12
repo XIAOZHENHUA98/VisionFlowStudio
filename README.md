@@ -1,5 +1,9 @@
 # VisionFlow Studio
 
+[中文](#chinese) | [English](#english)
+
+<a id="chinese"></a>
+
 VisionFlow Studio 是一个面向工业检测项目的桌面流程平台，基于 **WPF + .NET Framework 4.8 + x64**，统一管理项目、工站、型号、相机、光源、视觉算法、深度学习、脚本、工业通信和生产运行界面。
 
 项目可接入 VisionMaster 4.4、VisionPro 7.3、HALCON 18.11、Basler/Hikrobot/Dahua 工业相机、Controller SDK 光源控制器，以及 TCP/IP 和常用 PLC 协议。
@@ -172,3 +176,184 @@ HTML 源文件位于 `src/VisionFlowStudio.App/Help/`。安装 Microsoft HTML He
 ## License
 
 本仓库源码使用 [GNU General Public License v3.0](LICENSE)。第三方商业 SDK、模型和运行库不包含在该许可授权范围内。
+
+---
+
+<a id="english"></a>
+
+# English
+
+[Back to Chinese](#chinese)
+
+VisionFlow Studio is a desktop workflow platform for industrial inspection. It is built with **WPF, .NET Framework 4.8, and x64**, and provides unified management for projects, stations, product models, cameras, lighting controllers, vision algorithms, deep learning, scripts, industrial communication, and production dashboards.
+
+The platform can integrate VisionMaster 4.4, VisionPro 7.3, HALCON 18.11, Basler/Hikrobot/Dahua industrial cameras, Controller SDK lighting devices, TCP/IP, and commonly used PLC protocols.
+
+## Features
+
+### Projects and workflows
+
+- Save projects, stations, product models, cameras, lighting, communication, workflows, and production UI layouts in password-authenticated encrypted `.vfsproj` files.
+- Define multiple independent workflows for each station/model combination, each with its own node sequence, trigger settings, and image view.
+- Add, copy, paste across workflows, delete, undo deletion, reorder, enable, or disable nodes, with configurable timeout and error policies.
+- Rename stations, product models, and workflows; deep-copy stations and workflows while keeping internal references consistent.
+- Run workflows once, continuously, from communication triggers, one node at a time, or from the selected node.
+
+### Vision platforms and scripting
+
+- VisionMaster: load `.sol` solutions, select procedures, provide dynamic image inputs, and read published outputs.
+- VisionPro: load `.vpp` CogToolBlocks, assign image inputs, execute tools, and read primitive outputs.
+- HALCON: execute `.hdvp` external procedures with iconic/control inputs and outputs, built-in script editing, and automatic sidecar-resource resolution.
+- VisionMaster and VisionPro are loaded as optional platform modules, allowing the rest of the application to initialize when one platform is unavailable.
+- Advanced C# scripting supports full classes, node inputs and outputs, external DLLs, `using` directives, compilation diagnostics, completion, and signature help.
+
+### YOLO deep learning
+
+- Five YOLO11 task nodes: Detection, Segmentation, Classification, Pose, and OBB.
+- x64 ONNX Runtime inference with upstream images, single image files, or ordered folder sequences.
+- Configurable confidence, IoU, input size, maximum detections, class filtering, NMS, box size/area limits, keypoint thresholds, Top-K, and OK/NG rules.
+- Task-specific results plus detection counts, maximum score, OK/NG state, inference time, actual image path, and unified graphical overlays.
+- A built-in WPF annotation tool that exports all five Ultralytics YOLO dataset formats.
+- A separate model-training application for environment checks, training, final validation, ONNX export, and task-aware `.vfmodel` packaging.
+
+Production inspection computers only require ONNX Runtime and do not need Python. Computers used for training require Python or Conda, Ultralytics, PyTorch, OpenCV, and the ONNX export dependencies.
+
+### Cameras and lighting
+
+- Device discovery, connection, and acquisition for Basler pylon 6, Hikrobot MVS, and Dahua MVSDK cameras.
+- Exposure, gain, trigger mode, trigger source, pixel format, frame rate, and UserSet configuration.
+- Station-specific camera binding and runtime identity checks to prevent workflows from using the wrong device.
+- Ethernet and serial lighting controllers with multi-channel brightness and power tests.
+- CameraGrabNode can perform the complete sequence: set brightness, turn lights on, wait for stabilization, acquire an image, and safely turn lights off.
+- LightControlNode provides independent multi-channel lighting control inside a workflow.
+
+See the [lighting controller SDK integration guide](docs/光源控制器SDK集成与配置.md) for configuration and deployment details.
+
+### Industrial communication and project switching
+
+- TCP/IP Client, TCP/IP Server, Siemens S7Net, Mitsubishi MC ASCII, Modbus TCP/RTU, Omron FINS TCP, and Allen-Bradley EtherNet/IP.
+- Terminator framing and 1/2/4/8-byte length prefixes, including fragmented/combined packet handling, UTF-8 text, and JSON payloads.
+- JSONPath field extraction, constant/dynamic result composition, automatic responses, and replies routed to the requesting connection.
+- Multiple workflows can share one TCP server and select exactly one workflow from message content.
+- Safe result delivery after reconnection; ambiguous connection candidates are rejected to prevent misrouting.
+- `SetMode` loads a complete project through the global project-mode catalog while preserving TCP transport and global communication definitions.
+- `QueryStatus` returns Ready, Busy, Message, ProjectName, and the active RecipeMode.
+
+See [ProjectModeCatalog.example.json](VisionPrograms/ProjectModeCatalog.example.json) for a mapping example. The catalog never stores project passwords. Unattended switching uses the password protected for the current Windows user in System Settings.
+
+### Imaging and production dashboards
+
+- One independent image document per workflow, with multi-view, single-view, and detached windows.
+- Mouse-wheel zoom, left-button pan, fit-to-window, 1:1 view, coordinates, and pixel-value inspection.
+- Unified text, bounding-box, contour, keypoint, and oriented-box overlays from VisionMaster, VisionPro, HALCON, and YOLO.
+- A multi-page production UI designer with drag, resize, z-order, locking, preview, and project-level persistence.
+- Image, status, value, button, table, log, trend, bar chart, gauge, statistics, alarm, and operator-input controls.
+- F11 full screen, CPU/memory monitoring, production statistics, and visible run-mode states.
+- Optional Operator, Engineer, and Administrator roles. Production parameters stay read-only until an authorized user unlocks them.
+
+### Desktop experience
+
+- Resizable WPF three-pane workspace.
+- Application-themed confirmation dialogs, consistent application icons, a dedicated About window, and live Chinese/English switching.
+- HTML and CHM user documentation, available from Help → User Manual or by pressing F1.
+- Main-window shortcuts:
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+N` / `Ctrl+O` / `Ctrl+S` | Create, open, or save a project |
+| `Ctrl+Shift+N` / `Ctrl+Shift+O` / `Ctrl+Shift+S` | Create, open, or save a workflow |
+| `Ctrl+Z` | Undo the most recent node deletion |
+| `F5` | Open the production dashboard |
+| `F1` | Open the user manual |
+
+## Repository layout
+
+```text
+src/
+├─ VisionFlowStudio.Core/           # Platform-independent models, workflows, and runtime UI definitions
+├─ VisionFlowStudio.App/            # WPF application, editors, and production dashboard
+├─ VisionFlowStudio.Cameras/        # Basler/Hikrobot/Dahua camera adapters
+├─ VisionFlowStudio.Lighting/       # Lighting controllers and acquisition sequencing
+├─ VisionFlowStudio.Communications/ # TCP/IP and PLC communication
+├─ VisionFlowStudio.VisionMaster/   # VisionMaster 4.4 adapter and debugger
+├─ VisionFlowStudio.VisionPro/      # Cognex VisionPro adapter and debugger
+├─ VisionFlowStudio.Halcon/         # HALCON HDevEngine adapter
+├─ VisionFlowStudio.DeepLearning/   # ONNX Runtime, YOLO post-processing, and dataset formats
+├─ VisionFlowStudio.Scripting/      # Advanced C# scripting runtime and editor support
+├─ VisionFlowStudio.Licensing/      # Machine-bound license validation
+└─ VisionFlowStudio.Trainer/        # Separate YOLO11 training and model-export application
+
+tests/VisionFlowStudio.SmokeTests/  # SDK, workflow, communication, and UI smoke tests
+tools/VisionFlowStudio.LicenseTool/ # Internal license-issuing tool
+VisionPrograms/                     # Sample and deployment-specific vision programs
+```
+
+## Build requirements
+
+- Windows x64
+- Visual Studio 2022 and the .NET Framework 4.8 Developer Pack
+- NuGet package restore access
+- Matching VisionMaster, VisionPro, and HALCON SDK installations when building their adapters
+- For lighting support, authorized copies of `ControllerDllCSharp.dll`, `CommonToolDll.dll`, `ControllerDll.dll`, and `sControllerDll.dll`
+
+Vendor DLLs are not included in the public repository. The default Release x64 build command is:
+
+```powershell
+& "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe" `
+  VisionFlowStudio.sln /t:Build /p:Configuration=Release /p:Platform=x64 /m
+```
+
+Build output:
+
+```text
+src/VisionFlowStudio.App/bin/Release/net48/
+```
+
+## Quick start
+
+1. Start `VisionFlowStudio.exe` and complete software activation.
+2. Create a project and define product models, stations, cameras, lighting, and communication channels under Project → Model / Station / Camera / Lighting / Communication Configuration.
+3. Create workflows for the required station/model combinations and add acquisition, vision, judgment, scripting, and communication nodes in execution order.
+4. Configure nodes in the property panel. Prefer selectable data sources and outputs over manually typed keys.
+5. Validate individual nodes first, then run the whole workflow once. Enable continuous or communication-triggered operation after verification.
+6. Configure production pages in the Runtime UI Designer and press F5 to enter production mode.
+7. Save the encrypted `.vfsproj` project and securely retain its password and related vision-program files.
+
+See the [user manual](src/VisionFlowStudio.App/Help/manual.html) for detailed operation instructions.
+
+## Smoke tests
+
+After building, run tests by feature area:
+
+```powershell
+tests\VisionFlowStudio.SmokeTests\bin\Release\net48\VisionFlowStudio.SmokeTests.exe --structure-editing
+tests\VisionFlowStudio.SmokeTests\bin\Release\net48\VisionFlowStudio.SmokeTests.exe --communication-only
+tests\VisionFlowStudio.SmokeTests\bin\Release\net48\VisionFlowStudio.SmokeTests.exe --mode-commands
+tests\VisionFlowStudio.SmokeTests\bin\Release\net48\VisionFlowStudio.SmokeTests.exe --lighting
+tests\VisionFlowStudio.SmokeTests\bin\Release\net48\VisionFlowStudio.SmokeTests.exe --deep-learning-smoke
+tests\VisionFlowStudio.SmokeTests\bin\Release\net48\VisionFlowStudio.SmokeTests.exe --runtime-ui
+tests\VisionFlowStudio.SmokeTests\bin\Release\net48\VisionFlowStudio.SmokeTests.exe --localization
+```
+
+Tests that use physical cameras, SOL, VPP, HDVP, or ONNX files require the corresponding hardware, licenses, and test assets.
+
+## Help documentation
+
+The HTML sources are located in `src/VisionFlowStudio.App/Help/`. After installing Microsoft HTML Help Workshop, rebuild the CHM file with:
+
+```powershell
+& src\VisionFlowStudio.App\Help\BuildHelp.ps1
+```
+
+The generated `VisionFlowStudio.chm` is copied into the application's `Help` directory during the build. Open it from Help → User Manual or press F1 in the main window.
+
+## Public repository notes
+
+- Do not commit license private keys, `license-admin/`, `.vfslic` files, local activation data, logs, caches, or build output.
+- VisionMaster, VisionPro, HALCON, camera, and lighting SDK/runtime files remain subject to their vendor licenses and are not made redistributable by this repository's license.
+- Before committing `.sol`, `.vpp`, `.hdvp`, model, or encrypted project files from `VisionPrograms`, verify that they are publishable samples and contain no customer processes or deployment parameters.
+- Lighting vendor DLLs are excluded by `.gitignore`; restore them from an authorized SDK after cloning.
+
+## License
+
+The repository source code is licensed under the [GNU General Public License v3.0](LICENSE). Third-party commercial SDKs, models, and runtime files are outside the scope of that license.
