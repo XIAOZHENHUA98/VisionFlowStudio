@@ -66,7 +66,7 @@
 <c>* ============================================================</c>
 <c></c>
 <l>CalibFile := 'HomImgToRobot.tup'</l>
-<l>PoseModelFile := 'Arc2PoseModel.shm'</l>
+<l>PoseModelFile := 'Arc2PoseModel_v2.shm'</l>
 <l>RefPoseFile := 'Arc2RefPose.tup'</l>
 <l>RefConfigFile := 'Arc2RefConfig.tup'</l>
 <c></c>
@@ -86,7 +86,7 @@
 <c>* 当前新布料实际验证有效</c>
 <c>* ============================================================</c>
 <c></c>
-<l>LineSigma := 2.0</l>
+<l>LineSigma := 2</l>
 <l>LineLow := 2.0</l>
 <l>LineHigh := 6.0</l>
 <c></c>
@@ -200,9 +200,18 @@
 <c>    * 11. ShapeModel搜索区域</c>
 <c>    * ========================================================</c>
 <c></c>
+<l>    count_channels (Image, Channels)</l>
+<l>if (Channels == 3)</l>
+<l>    rgb1_to_gray (Image, GrayImage)</l>
+<l>else</l>
+<l>    copy_obj (Image, GrayImage, 1, 1)</l>
+<l>endif</l>
+<c></c>
+<l>mean_image (GrayImage, MatchImage, 7, 7)</l>
+<c>    </c>
 <l>    gen_rectangle1 (SearchROI, SearchRow1, SearchCol1, SearchRow2, SearchCol2)</l>
 <c></c>
-<l>    reduce_domain (Image, SearchROI, SearchImage)</l>
+<l>    reduce_domain (MatchImage, SearchROI, SearchImage)</l>
 <c></c>
 <c></c>
 <c>    * ========================================================</c>

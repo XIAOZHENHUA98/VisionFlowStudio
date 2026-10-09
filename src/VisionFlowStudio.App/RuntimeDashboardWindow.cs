@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -123,7 +124,7 @@ namespace VisionFlowStudio.App
             _pageSelector = new ComboBox
             {
                 ItemsSource = _definition.Pages,
-                DisplayMemberPath = "Name",
+                ItemTemplate = LocalizedNameTemplate(),
                 Width = 180,
                 Margin = new Thickness(3),
                 VerticalAlignment = VerticalAlignment.Center
@@ -152,6 +153,7 @@ namespace VisionFlowStudio.App
             KeyDown += Dashboard_KeyDown;
             Closing += Dashboard_Closing;
             Closed += Dashboard_Closed;
+            LocalizationService.LanguageChanged += LanguageChanged;
         }
 
         private Button CommandButton(string text, ICommand command, string mode)
@@ -356,14 +358,16 @@ namespace VisionFlowStudio.App
         {
             if (_accessButton == null) return;
             var elevated = _currentRole >= RuntimeAccessRole.Engineer;
-            var roleName = _currentRole == RuntimeAccessRole.Administrator ? "管理员" :
-                _currentRole == RuntimeAccessRole.Engineer ? "工程师" : "操作员";
-            _accessButton.Content = elevated ? roleName + " · 点击锁定" : "操作员 · 权限解锁";
+            var roleName = _currentRole == RuntimeAccessRole.Administrator ? LocalizationService.T("管理员") :
+                _currentRole == RuntimeAccessRole.Engineer ? LocalizationService.T("工程师") : LocalizationService.T("操作员");
+            _accessButton.Content = elevated ? roleName + LocalizationService.T(" · 点击锁定") : LocalizationService.T("操作员 · 权限解锁");
             _accessButton.Background = ParseBrush(elevated ? "#059669" : "#F59E0B", "#F59E0B");
             _accessButton.Foreground = Brushes.White;
             _accessButton.BorderBrush = ParseBrush(elevated ? "#34D399" : "#FBBF24", "#FBBF24");
             _accessButton.FontWeight = FontWeights.SemiBold;
-            _accessButton.ToolTip = elevated ? "当前参数已解锁；点击恢复操作员只读模式。" : "当前参数只读；点击后以工程师或管理员身份解锁。";
+            _accessButton.ToolTip = elevated
+                ? LocalizationService.T("当前参数已解锁；点击恢复操作员只读模式。")
+                : LocalizationService.T("当前参数只读；点击后以工程师或管理员身份解锁。");
         }
 
         private void RequestReturnToEditor()
@@ -429,6 +433,28 @@ namespace VisionFlowStudio.App
         {
             _refreshTimer.Stop();
             _viewModel.RuntimeDataChanged -= ViewModel_RuntimeDataChanged;
+            LocalizationService.LanguageChanged -= LanguageChanged;
+        }
+
+        private void LanguageChanged(object sender, EventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                _pageSelector.Items.Refresh();
+                RenderSelectedPage();
+                RefreshAccessState();
+                RefreshControls();
+                LocalizationService.Apply(this);
+            }));
+        }
+
+        private static DataTemplate LocalizedNameTemplate()
+        {
+            var text = new FrameworkElementFactory(typeof(TextBlock));
+            text.SetBinding(TextBlock.TextProperty, new Binding("Name") { Converter = LocalizedTextConverter.Instance });
+            var template = new DataTemplate();
+            template.VisualTree = text;
+            return template;
         }
 
         private static Brush ParseBrush(string value, string fallback)

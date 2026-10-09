@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace VisionFlowStudio.Core
 {
@@ -19,6 +20,13 @@ namespace VisionFlowStudio.Core
         public int Stride { get; set; }
         public byte[] BgrPixels { get; set; }
         public DateTime Timestamp { get; set; }
+    }
+
+    public sealed class VisionIconicSnapshot
+    {
+        public string ObjectType { get; set; } = string.Empty;
+        public string Summary { get; set; } = string.Empty;
+        public CameraFrameData Preview { get; set; }
     }
 
     public sealed class CameraSettings
@@ -46,6 +54,12 @@ namespace VisionFlowStudio.Core
         void SaveUserSet(string userSet);
         CameraFrameData Acquire(int timeoutMs);
         void Disconnect();
+    }
+
+    public interface ICameraAcquisitionControl
+    {
+        bool IsAcquiring { get; }
+        void StopAcquisition();
     }
 
     public sealed class VisionPlatformStatus
@@ -84,5 +98,37 @@ namespace VisionFlowStudio.Core
         IReadOnlyList<VisionOutputDefinition> GetOutputs(HalconRunConfig config);
         NodeRunResult Run(HalconRunConfig config, VisionContext context);
         void ReloadProcedure(string path);
+    }
+
+    public sealed class HalconProcedureValidationResult
+    {
+        public bool IsValid { get; set; }
+        public string Message { get; set; } = string.Empty;
+    }
+
+    public interface IHalconProcedureValidator
+    {
+        HalconProcedureValidationResult ValidateProcedure(string path);
+    }
+
+    public sealed class HalconDebugSessionOptions
+    {
+        public int Port { get; set; } = 57786;
+        public string Password { get; set; } = string.Empty;
+    }
+
+    public interface IHalconDebugSession : IDisposable
+    {
+        int Port { get; }
+        string Password { get; }
+        bool IsRunning { get; }
+        bool IsServerRunning { get; }
+        Task<NodeRunResult> ExecuteAsync(HalconRunConfig config, VisionContext context);
+        void Stop();
+    }
+
+    public interface IHalconDebugSessionFactory
+    {
+        IHalconDebugSession CreateDebugSession(HalconDebugSessionOptions options);
     }
 }

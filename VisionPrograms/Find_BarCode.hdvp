@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<hdevelop file_version="1.2" halcon_version="18.11.0.1">
+<procedure name="Find_BarCode">
+<interface>
+
+
+
+<io><par name="InputImage" base_type="iconic" dimension="0" /></io><oo><par name="Symbol_region" base_type="iconic" dimension="0" /></oo><oc><par name="DecodeStr" base_type="ctrl" dimension="0" /><par name="IsOk" base_type="ctrl" dimension="0" /></oc></interface>
+<body><l>create_bar_code_model ([], [], BarCodeHandle)</l><c></c><l>find_bar_code (InputImage, SymbolRegions, BarCodeHandle, 'auto', str)</l><c></c><l>get_bar_code_object (Symbol_region, BarCodeHandle, 'all', 'symbol_regions')</l><c></c><l>if (|str|&gt;0)</l><l>    IsOk := true</l><l>    DecodeStr := str</l><l>else</l><l>    IsOk := false</l><l>    DecodeStr := ''</l><l>endif</l></body>
+<docu id="Find_BarCode">
+<parameters>
+
+
+
+
+<parameter id="InputImage" /><parameter id="Symbol_region" /><parameter id="DecodeStr" /><parameter id="IsOk" /></parameters>
+</docu>
+</procedure>
+</hdevelop>

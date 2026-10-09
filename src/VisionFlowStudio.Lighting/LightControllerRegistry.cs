@@ -29,6 +29,17 @@ namespace VisionFlowStudio.Lighting
         public int ConnectionType { get; set; }
     }
 
+    public sealed class LightControllerConnectionSnapshot
+    {
+        public string Name { get; set; }
+        public bool IsEnabled { get; set; }
+        public bool HasSession { get; set; }
+        public bool ConfigurationMatches { get; set; }
+        public bool IsConnected { get; set; }
+        public string ConnectionMode { get; set; }
+        public string Description { get; set; }
+    }
+
     public interface ILightControllerSdk
     {
         LightControllerConnection Connect(LightControllerDefinition definition);
@@ -42,6 +53,7 @@ namespace VisionFlowStudio.Lighting
     {
         private sealed class Session
         {
+            public string Name { get; set; }
             public string Signature { get; set; }
             public LightControllerConnection Connection { get; set; }
             public object SyncRoot { get; } = new object();
@@ -55,6 +67,60 @@ namespace VisionFlowStudio.Lighting
         public LightControllerRegistry(ILightControllerSdk sdk = null)
         {
             _sdk = sdk ?? new VendorLightControllerSdk();
+        }
+
+        public LightControllerConnectionSnapshot GetConnectionSnapshot(LightControllerDefinition definition)
+        {
+            if (definition == null)
+                return new LightControllerConnectionSnapshot
+                {
+                    Name = string.Empty,
+                    ConfigurationMatches = true,
+                    Description = "未配置光源控制器"
+                };
+
+            var key = SessionKey(definition);
+            var signature = ConnectionSignature(definition);
+            lock (_sessionsSync)
+            {
+                Session session;
+                if (!_sessions.TryGetValue(key, out session))
+                    return new LightControllerConnectionSnapshot
+                    {
+                        Name = definition.Name ?? string.Empty,
+                        IsEnabled = definition.Enabled,
+                        ConfigurationMatches = true,
+                        ConnectionMode = definition.ConnectionMode ?? string.Empty,
+                        Description = definition.Enabled ? "未建立光源控制器会话" : "光源控制器已禁用"
+                    };
+
+                var matches = string.Equals(session.Signature, signature, StringComparison.OrdinalIgnoreCase);
+                return CreateConnectionSnapshot(session, definition.Enabled, matches, definition.ConnectionMode);
+            }
+        }
+
+        public LightControllerConnectionSnapshot GetConnectionSnapshot(string sessionName)
+        {
+            var key = sessionName ?? string.Empty;
+            lock (_sessionsSync)
+            {
+                Session session;
+                return _sessions.TryGetValue(key, out session)
+                    ? CreateConnectionSnapshot(session, true, true, null)
+                    : new LightControllerConnectionSnapshot
+                    {
+                        Name = key,
+                        IsEnabled = true,
+                        ConfigurationMatches = true,
+                        Description = "未建立光源控制器会话"
+                    };
+            }
+        }
+
+        public bool TryGetConnectionSnapshot(string sessionName, out LightControllerConnectionSnapshot snapshot)
+        {
+            snapshot = GetConnectionSnapshot(sessionName);
+            return snapshot.HasSession;
         }
 
         public static IReadOnlyList<LightChannelSetting> ParseChannels(string value)
@@ -180,10 +246,36 @@ namespace VisionFlowStudio.Lighting
                     lock (existing.SyncRoot) _sdk.Disconnect(existing.Connection);
                     _sessions.Remove(key);
                 }
-                var session = new Session { Signature = signature, Connection = _sdk.Connect(definition) };
+                var session = new Session { Name = definition.Name ?? string.Empty, Signature = signature, Connection = _sdk.Connect(definition) };
                 _sessions[key] = session;
                 return session;
             }
+        }
+
+        private static LightControllerConnectionSnapshot CreateConnectionSnapshot(Session session, bool enabled, bool configurationMatches, string connectionMode)
+        {
+            var connected = false;
+            try
+            {
+                lock (session.SyncRoot)
+                    connected = session.Connection != null && session.Connection.Handle != 0;
+            }
+            catch
+            {
+                connected = false;
+            }
+            return new LightControllerConnectionSnapshot
+            {
+                Name = session.Name ?? string.Empty,
+                IsEnabled = enabled,
+                HasSession = true,
+                ConfigurationMatches = configurationMatches,
+                IsConnected = connected && configurationMatches,
+                ConnectionMode = connectionMode ?? string.Empty,
+                Description = !configurationMatches
+                    ? "光源配置已变更，会话待重建"
+                    : connected ? "光源控制器在线" : "光源控制器离线"
+            };
         }
 
         private static void Validate(LightControllerDefinition definition, IReadOnlyCollection<LightChannelSetting> channels)

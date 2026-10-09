@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
+    <Reference Include="System.Net.Http" />
     <ProjectReference Include="..\VisionFlowStudio.Core\VisionFlowStudio.Core.csproj" />
     <ProjectReference Include="..\VisionFlowStudio.VisionMaster\VisionFlowStudio.VisionMaster.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\VisionFlowStudio.VisionPro\VisionFlowStudio.VisionPro.csproj" ReferenceOutputAssembly="false" />

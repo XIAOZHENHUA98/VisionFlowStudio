@@ -1,1 +1,1 @@
-{"Version":1,"Modes":[{"ModeId":0,"DisplayName":"Model 001","ProjectPath":"Mode_001/Model_001.vfsproj","Enabled":true},{"ModeId":1,"DisplayName":"Model 002","ProjectPath":"Mode_002/Model_002.vfsproj","Enabled":true}]}
+{"Version":2,"Modes":[{"ModeId":0,"DisplayName":"Model 001","ProjectPath":"Mode_001/Model_001.vfsproj","Enabled":true},{"ModeId":1,"DisplayName":"Model 002","ProjectPath":"Mode_002/Model_002.vfsproj","Enabled":true}],"Trigger":{"Enabled":true,"Channel":"PLC_01","Address":"DB7.0","DataType":"Int16","PollIntervalMs":200}}

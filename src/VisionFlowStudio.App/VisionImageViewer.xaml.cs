@@ -8,6 +8,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using Microsoft.Win32;
+using System.IO;
 using VisionFlowStudio.Core;
 
 namespace VisionFlowStudio.App
@@ -117,6 +119,42 @@ namespace VisionFlowStudio.App
         private void Viewport_MouseLeave(object sender, MouseEventArgs e) { if (!_dragging) UpdateInfo(null); }
         private void Fit_Click(object sender, RoutedEventArgs e) { Fit(); }
         private void Actual_Click(object sender, RoutedEventArgs e) { if (Source == null) return; _fitMode = false; Scale.ScaleX = Scale.ScaleY = 1; SetOffset((Viewport.ActualWidth - Source.PixelWidth) / 2, (Viewport.ActualHeight - Source.PixelHeight) / 2); UpdateInfo(null); }
+        private void Save_Click(object sender, RoutedEventArgs e)
+        {
+            if (Source == null)
+            {
+                MessageBox.Show(Window.GetWindow(this), "当前没有可保存的图像。", "保存图像", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var dialog = new SaveFileDialog
+            {
+                Title = "保存图像",
+                FileName = "Image_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"),
+                DefaultExt = ".png",
+                AddExtension = true,
+                Filter = "PNG 图像 (*.png)|*.png|BMP 图像 (*.bmp)|*.bmp|JPEG 图像 (*.jpg;*.jpeg)|*.jpg;*.jpeg|TIFF 图像 (*.tif;*.tiff)|*.tif;*.tiff"
+            };
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+            try
+            {
+                BitmapEncoder encoder;
+                switch ((System.IO.Path.GetExtension(dialog.FileName) ?? string.Empty).ToLowerInvariant())
+                {
+                    case ".bmp": encoder = new BmpBitmapEncoder(); break;
+                    case ".jpg":
+                    case ".jpeg": encoder = new JpegBitmapEncoder { QualityLevel = 95 }; break;
+                    case ".tif":
+                    case ".tiff": encoder = new TiffBitmapEncoder(); break;
+                    default: encoder = new PngBitmapEncoder(); break;
+                }
+                encoder.Frames.Add(BitmapFrame.Create(Source));
+                using (var stream = File.Create(dialog.FileName)) encoder.Save(stream);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(Window.GetWindow(this), ex.Message, "保存图像失败", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
         private void Fit()
         {
             if (Source == null || Viewport.ActualWidth <= 0 || Viewport.ActualHeight <= 0) return;

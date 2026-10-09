@@ -34,6 +34,16 @@ namespace VisionFlowStudio.App
         [DataMember] public string EngineerPasswordHash { get; set; } = string.Empty;
         [DataMember] public string AdministratorPasswordSalt { get; set; } = string.Empty;
         [DataMember] public string AdministratorPasswordHash { get; set; } = string.Empty;
+        [DataMember] public string AiProvider { get; set; } = AiProviderCatalog.DeepSeek;
+        [DataMember] public string DeepSeekBaseUrl { get; set; } = "https://api.deepseek.com";
+        [DataMember] public string DeepSeekModel { get; set; } = "deepseek-v4-pro";
+        [DataMember] public string ProtectedDeepSeekApiKey { get; set; } = string.Empty;
+        [DataMember] public string KimiBaseUrl { get; set; } = "https://api.moonshot.cn/v1";
+        [DataMember] public string KimiModel { get; set; } = "kimi-k2.6";
+        [DataMember] public string ProtectedKimiApiKey { get; set; } = string.Empty;
+        [DataMember] public string QwenBaseUrl { get; set; } = "https://dashscope.aliyuncs.com/compatible-mode/v1";
+        [DataMember] public string QwenModel { get; set; } = "qwen3.8-max";
+        [DataMember] public string ProtectedQwenApiKey { get; set; } = string.Empty;
 
         public bool HasRuntimePassword(RuntimeAccessRole role)
         {
@@ -108,11 +118,83 @@ namespace VisionFlowStudio.App
             var plainBytes = Encoding.UTF8.GetBytes(password);
             ProtectedProjectPassword = Convert.ToBase64String(ProtectedData.Protect(plainBytes, ApplicationSettingsStore.PasswordEntropy, DataProtectionScope.CurrentUser));
         }
+
+        public string GetDeepSeekApiKey()
+        {
+            return UnprotectApiKey(ProtectedDeepSeekApiKey, ApplicationSettingsStore.DeepSeekEntropy);
+        }
+
+        public void SetDeepSeekApiKey(string apiKey)
+        {
+            ProtectedDeepSeekApiKey = ProtectApiKey(apiKey, ApplicationSettingsStore.DeepSeekEntropy);
+        }
+
+        public string GetAiBaseUrl(string providerId)
+        {
+            providerId = AiProviderCatalog.NormalizeId(providerId);
+            if (providerId == AiProviderCatalog.Kimi) return KimiBaseUrl;
+            if (providerId == AiProviderCatalog.Qwen) return QwenBaseUrl;
+            return DeepSeekBaseUrl;
+        }
+
+        public string GetAiModel(string providerId)
+        {
+            providerId = AiProviderCatalog.NormalizeId(providerId);
+            if (providerId == AiProviderCatalog.Kimi) return KimiModel;
+            if (providerId == AiProviderCatalog.Qwen) return QwenModel;
+            return DeepSeekModel;
+        }
+
+        public string GetAiApiKey(string providerId)
+        {
+            providerId = AiProviderCatalog.NormalizeId(providerId);
+            if (providerId == AiProviderCatalog.Kimi) return UnprotectApiKey(ProtectedKimiApiKey, ApplicationSettingsStore.KimiEntropy);
+            if (providerId == AiProviderCatalog.Qwen) return UnprotectApiKey(ProtectedQwenApiKey, ApplicationSettingsStore.QwenEntropy);
+            return GetDeepSeekApiKey();
+        }
+
+        public void SetAiProfile(string providerId, string baseUrl, string model, string apiKey)
+        {
+            providerId = AiProviderCatalog.NormalizeId(providerId);
+            if (providerId == AiProviderCatalog.Kimi)
+            {
+                KimiBaseUrl = (baseUrl ?? string.Empty).Trim(); KimiModel = (model ?? string.Empty).Trim();
+                ProtectedKimiApiKey = ProtectApiKey(apiKey, ApplicationSettingsStore.KimiEntropy); return;
+            }
+            if (providerId == AiProviderCatalog.Qwen)
+            {
+                QwenBaseUrl = (baseUrl ?? string.Empty).Trim(); QwenModel = (model ?? string.Empty).Trim();
+                ProtectedQwenApiKey = ProtectApiKey(apiKey, ApplicationSettingsStore.QwenEntropy); return;
+            }
+            DeepSeekBaseUrl = (baseUrl ?? string.Empty).Trim(); DeepSeekModel = (model ?? string.Empty).Trim(); SetDeepSeekApiKey(apiKey);
+        }
+
+        private static string ProtectApiKey(string apiKey, byte[] entropy)
+        {
+            if (string.IsNullOrEmpty(apiKey)) return string.Empty;
+            var plainBytes = Encoding.UTF8.GetBytes(apiKey);
+            return Convert.ToBase64String(ProtectedData.Protect(plainBytes, entropy, DataProtectionScope.CurrentUser));
+        }
+
+        private static string UnprotectApiKey(string protectedApiKey, byte[] entropy)
+        {
+            if (string.IsNullOrWhiteSpace(protectedApiKey)) return string.Empty;
+            try
+            {
+                var protectedBytes = Convert.FromBase64String(protectedApiKey);
+                var plainBytes = ProtectedData.Unprotect(protectedBytes, entropy, DataProtectionScope.CurrentUser);
+                return Encoding.UTF8.GetString(plainBytes);
+            }
+            catch { return string.Empty; }
+        }
     }
 
     public static class ApplicationSettingsStore
     {
         internal static readonly byte[] PasswordEntropy = Encoding.UTF8.GetBytes("VisionFlowStudio.Settings.Password.v1");
+        internal static readonly byte[] DeepSeekEntropy = Encoding.UTF8.GetBytes("VisionFlowStudio.Settings.DeepSeek.ApiKey.v1");
+        internal static readonly byte[] KimiEntropy = Encoding.UTF8.GetBytes("VisionFlowStudio.Settings.Kimi.ApiKey.v1");
+        internal static readonly byte[] QwenEntropy = Encoding.UTF8.GetBytes("VisionFlowStudio.Settings.Qwen.ApiKey.v1");
         private const string AutoStartKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string AutoStartValueName = "VisionFlowStudio";
 
@@ -136,6 +218,13 @@ namespace VisionFlowStudio.App
                     var settings = (ApplicationSettings)serializer.ReadObject(stream) ?? new ApplicationSettings();
                     if (settings.AutoSaveIntervalMinutes < 1) settings.AutoSaveIntervalMinutes = 5;
                     if (string.IsNullOrWhiteSpace(settings.Language)) settings.Language = "zh-CN";
+                    settings.AiProvider = AiProviderCatalog.NormalizeId(settings.AiProvider);
+                    if (string.IsNullOrWhiteSpace(settings.DeepSeekBaseUrl)) settings.DeepSeekBaseUrl = "https://api.deepseek.com";
+                    if (string.IsNullOrWhiteSpace(settings.DeepSeekModel)) settings.DeepSeekModel = AiProviderCatalog.Get(AiProviderCatalog.DeepSeek).DefaultModel;
+                    if (string.IsNullOrWhiteSpace(settings.KimiBaseUrl)) settings.KimiBaseUrl = AiProviderCatalog.Get(AiProviderCatalog.Kimi).DefaultBaseUrl;
+                    if (string.IsNullOrWhiteSpace(settings.KimiModel)) settings.KimiModel = AiProviderCatalog.Get(AiProviderCatalog.Kimi).DefaultModel;
+                    if (string.IsNullOrWhiteSpace(settings.QwenBaseUrl)) settings.QwenBaseUrl = AiProviderCatalog.Get(AiProviderCatalog.Qwen).DefaultBaseUrl;
+                    if (string.IsNullOrWhiteSpace(settings.QwenModel)) settings.QwenModel = AiProviderCatalog.Get(AiProviderCatalog.Qwen).DefaultModel;
                     return settings;
                 }
             }

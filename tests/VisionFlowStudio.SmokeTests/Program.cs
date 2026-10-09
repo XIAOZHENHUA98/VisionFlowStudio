@@ -44,6 +44,8 @@ namespace VisionFlowStudio.SmokeTests
                     return TestHalconEditor(args);
                 if (args.Length > 0 && args[0] == "--halcon-resource-directory")
                     return TestHalconResourceDirectory();
+                if (args.Length > 0 && args[0] == "--halcon-debug-observer")
+                    return TestHalconDebugObserver();
                 if (args.Length > 0 && args[0] == "--communication-only")
                     return TestCommunications();
                 if (args.Length > 0 && args[0] == "--mode-commands")
@@ -74,8 +76,26 @@ namespace VisionFlowStudio.SmokeTests
                     return TestLocalization();
                 if (args.Length > 0 && args[0] == "--deep-learning-smoke")
                     return TestDeepLearningContracts();
+                if (args.Length > 0 && args[0] == "--visual-folder-sequence")
+                    return TestVisualFolderSequence();
                 if (args.Length > 0 && args[0] == "--runtime-ui")
                     return TestRuntimeUi();
+                if (args.Length > 0 && args[0] == "--main-layout")
+                    return TestMainLayout();
+                if (args.Length > 0 && args[0] == "--device-health")
+                    return TestDeviceHealth();
+                if (args.Length > 0 && args[0] == "--node-status-lifecycle")
+                    return TestNodeStatusLifecycle();
+                if (args.Length > 0 && args[0] == "--node-parameter-editors")
+                    return TestNodeParameterEditors();
+                if (args.Length > 0 && args[0] == "--save-image-node")
+                    return TestSaveImageNode();
+                if (args.Length > 0 && args[0] == "--ai-flow-plan")
+                    return TestAiFlowPlanCompiler();
+                if (args.Length > 0 && args[0] == "--ai-hdvp-runtime")
+                    return TestAiHalconRuntimeValidation();
+                if (args.Length > 0 && args[0] == "--ai-flow-strict")
+                    return TestAiFlowStrictValidation();
                 if (args.Length > 0 && args[0] == "--yolo-inference")
                     return TestYoloInference(args);
                 VisionMasterRuntime.Initialize();
@@ -281,6 +301,514 @@ namespace VisionFlowStudio.SmokeTests
             }
         }
 
+        private static int TestVisualFolderSequence()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "VisionFlowVisualSequence_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                File.WriteAllBytes(Path.Combine(folder, "b.png"), new byte[] { 1 });
+                File.WriteAllBytes(Path.Combine(folder, "a.jpg"), new byte[] { 1 });
+                using (var visionMaster = new FakeVisionMaster())
+                using (var visionPro = new FakeVisionPro())
+                using (var halcon = new FakeHalcon())
+                using (var cameras = new CameraRegistry())
+                using (var communications = new CommunicationRegistry())
+                {
+                    var model = new MainViewModel(visionMaster, visionPro, halcon, cameras, communications);
+                    model.FlowSteps.Clear();
+                    var vm = FlowNodeViewModel.Create("VM folder", "VisionMasterProcedureNode", "算法", "VisionMaster",
+                        "ImageInputMode", "FolderSequence", "ImageFolder", folder, "LoopFolder", "True", "FolderSort", "NameAscending");
+                    var vp = FlowNodeViewModel.Create("VP folder", "VisionProToolBlockNode", "算法", "VisionPro",
+                        "ImageInputMode", "FolderSequence", "ImageFolder", folder, "LoopFolder", "True", "FolderSort", "NameAscending");
+                    var ha = FlowNodeViewModel.Create("HALCON folder", "HalconProcedureNode", "算法", "HALCON",
+                        "ImageInputMode", "FolderSequence", "ImageFolder", folder, "LoopFolder", "True", "FolderSort", "NameAscending");
+                    model.FlowSteps.Add(vm); model.FlowSteps.Add(vp); model.FlowSteps.Add(ha);
+
+                    var cycle = model.RuntimeCycleId;
+                    model.RunAllCommand.Execute(null);
+                    WaitUntil(() => model.RuntimeCycleId > cycle, 3000, "First visual folder cycle did not finish.");
+                    model.ResetVisualFolderSequence(vm);
+                    cycle = model.RuntimeCycleId;
+                    model.RunAllCommand.Execute(null);
+                    WaitUntil(() => model.RuntimeCycleId > cycle, 3000, "Second visual folder cycle did not finish.");
+                    cycle = model.RuntimeCycleId;
+                    model.RunAllCommand.Execute(null);
+                    WaitUntil(() => model.RuntimeCycleId > cycle, 3000, "Third visual folder cycle did not finish.");
+
+                    var vmNames = visionMaster.ImagePaths.Select(Path.GetFileName).ToArray();
+                    var vpNames = visionPro.ImagePaths.Select(Path.GetFileName).ToArray();
+                    var haNames = halcon.ImagePaths.Select(Path.GetFileName).ToArray();
+                    if (!vmNames.SequenceEqual(new[] { "a.jpg", "a.jpg", "b.png" }) ||
+                        !vpNames.SequenceEqual(new[] { "a.jpg", "b.png", "a.jpg" }) ||
+                        !haNames.SequenceEqual(new[] { "a.jpg", "b.png", "a.jpg" }))
+                        throw new InvalidOperationException("Classic visual folder sequence ordering, looping, or per-node reset failed.");
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+            Console.WriteLine("PASS VISUAL FOLDER SEQUENCE: VisionMaster, VisionPro and HALCON advance independently with sorting, looping and reset");
+            return 0;
+        }
+
+        private static int TestMainLayout()
+        {
+            var app = System.Windows.Application.Current as VisionFlowStudio.App.App;
+            if (app == null)
+            {
+                if (System.Windows.Application.Current != null)
+                    throw new InvalidOperationException("Unexpected WPF application type in main-layout smoke test.");
+                app = new VisionFlowStudio.App.App();
+                app.InitializeComponent();
+            }
+
+            using (var visionMaster = new FakeVisionMaster())
+            using (var visionPro = new FakeVisionPro())
+            using (var halcon = new FakeHalcon())
+            using (var cameras = new CameraRegistry())
+            using (var communications = new CommunicationRegistry())
+            {
+                var model = new MainViewModel(visionMaster, visionPro, halcon, cameras, communications);
+                var window = new MainWindow(model);
+                var root = window.Content as System.Windows.FrameworkElement;
+                var project = window.FindName("ProjectPaneColumn") as System.Windows.Controls.ColumnDefinition;
+                var flow = window.FindName("FlowPaneColumn") as System.Windows.Controls.ColumnDefinition;
+                var properties = window.FindName("PropertiesPaneColumn") as System.Windows.Controls.ColumnDefinition;
+                var workspace = window.FindName("WorkspacePaneRow") as System.Windows.Controls.RowDefinition;
+                var log = window.FindName("RuntimeLogRow") as System.Windows.Controls.RowDefinition;
+                var projectSplitter = window.FindName("ProjectPaneSplitter") as System.Windows.Controls.GridSplitter;
+                var propertiesSplitter = window.FindName("PropertiesPaneSplitter") as System.Windows.Controls.GridSplitter;
+                var flowImageSplitter = window.FindName("FlowImageSplitter") as System.Windows.Controls.GridSplitter;
+                var logSplitter = window.FindName("RuntimeLogSplitter") as System.Windows.Controls.GridSplitter;
+                var parameterGrid = window.FindName("NodeParametersGrid") as System.Windows.Controls.DataGrid;
+                var livePreviewPane = window.FindName("LivePreviewPane") as System.Windows.Controls.Border;
+                var liveFlowImageViewer = window.FindName("LiveFlowImageViewer") as System.Windows.FrameworkElement;
+                var deviceHealthStatusBadge = window.FindName("DeviceHealthStatusBadge") as System.Windows.Controls.Border;
+                var topCommandBar = window.FindName("TopCommandBar") as System.Windows.Controls.Border;
+                var topCommandGroups = window.FindName("TopCommandGroups") as System.Windows.Controls.WrapPanel;
+                var addNodeMenuButton = window.FindName("AddNodeMenuButton") as System.Windows.Controls.Button;
+                var nodeCommandGroup = window.FindName("NodeCommandGroup") as System.Windows.Controls.Border;
+                var editCommandGroup = window.FindName("EditCommandGroup") as System.Windows.Controls.Border;
+                var runCommandGroup = window.FindName("RunCommandGroup") as System.Windows.Controls.Border;
+                var viewCommandGroup = window.FindName("ViewCommandGroup") as System.Windows.Controls.Border;
+                var flowGrid = window.FindName("FlowGrid") as System.Windows.Controls.DataGrid;
+                if (root == null || project == null || flow == null || properties == null || workspace == null || log == null ||
+                    projectSplitter == null || propertiesSplitter == null || flowImageSplitter == null || logSplitter == null || parameterGrid == null ||
+                    livePreviewPane == null || liveFlowImageViewer == null || deviceHealthStatusBadge == null ||
+                    topCommandBar == null || topCommandGroups == null || addNodeMenuButton == null || nodeCommandGroup == null || editCommandGroup == null ||
+                    runCommandGroup == null || viewCommandGroup == null || flowGrid == null)
+                    throw new InvalidOperationException("Main layout named elements were not initialized.");
+                if (parameterGrid.Columns.Count != 2 || !(parameterGrid.Columns[1] is System.Windows.Controls.DataGridTemplateColumn))
+                    throw new InvalidOperationException("Node parameter value column is not using the typed editor template.");
+                if (addNodeMenuButton.ContextMenu == null || addNodeMenuButton.ContextMenu.Items.Count < 8)
+                    throw new InvalidOperationException("Grouped add-node menu is missing node shortcuts.");
+                if (topCommandGroups.Orientation != System.Windows.Controls.Orientation.Horizontal || topCommandBar.MinHeight < 50)
+                    throw new InvalidOperationException("Top command groups are not using adaptive horizontal wrapping.");
+                if (flowGrid.Columns.Count < 6 || !(flowGrid.Columns[5] is System.Windows.Controls.DataGridTemplateColumn) || flowGrid.RowStyle == null)
+                    throw new InvalidOperationException("Flow status column or row status style was not applied.");
+                var visualStates = new HashSet<string>(flowGrid.RowStyle.Triggers.OfType<System.Windows.DataTrigger>()
+                    .Select(x => Convert.ToString(x.Value)), StringComparer.OrdinalIgnoreCase);
+                var requiredStates = new[] { "Idle", "Running", "Ok", "Ng", "Error", "Timeout", "Skipped" };
+                if (requiredStates.Any(x => !visualStates.Contains(x)))
+                    throw new InvalidOperationException("Flow row style does not cover every node execution state.");
+
+                if (window.MinWidth < 1180 || project.MinWidth < 170 || project.MaxWidth > 300 || flow.MinWidth < 760 ||
+                    properties.Width.Value != 0 || propertiesSplitter.Visibility != System.Windows.Visibility.Collapsed || propertiesSplitter.IsEnabled ||
+                    workspace.MinHeight < 360 || log.MinHeight < 120 || log.MaxHeight > 340)
+                    throw new InvalidOperationException("Main layout constraints do not preserve usable pane dimensions.");
+                if (!projectSplitter.ShowsPreview || !flowImageSplitter.ShowsPreview || !logSplitter.ShowsPreview ||
+                    projectSplitter.ResizeBehavior != System.Windows.Controls.GridResizeBehavior.PreviousAndNext ||
+                    flowImageSplitter.ResizeBehavior != System.Windows.Controls.GridResizeBehavior.PreviousAndNext ||
+                    logSplitter.ResizeBehavior != System.Windows.Controls.GridResizeBehavior.PreviousAndNext)
+                    throw new InvalidOperationException("Main splitters are missing bounded preview resize behavior.");
+
+                project.Width = new System.Windows.GridLength(900);
+                log.Height = new System.Windows.GridLength(900);
+                root.Measure(new System.Windows.Size(1480, 900));
+                root.Arrange(new System.Windows.Rect(0, 0, 1480, 900));
+                root.UpdateLayout();
+                if (project.ActualWidth > project.MaxWidth + 0.5 || properties.ActualWidth > 0.5 ||
+                    log.ActualHeight > log.MaxHeight + 0.5 || flow.ActualWidth < flow.MinWidth - 0.5 || workspace.ActualHeight < workspace.MinHeight - 0.5)
+                    throw new InvalidOperationException("Main layout exceeded its pane bounds under extreme resize input.");
+
+                var communicationNode = new FlowNodeViewModel(NodeCatalog.CreateConfig("CommunicationWriteNode"));
+                model.FlowSteps.Add(communicationNode);
+                model.SelectedNode = communicationNode;
+                var communicationEditor = new CommunicationNodeEditorWindow(model, communicationNode);
+                var communicationTabs = communicationEditor.FindName("CommunicationEditorTabs") as System.Windows.Controls.TabControl;
+                var writesGrid = communicationEditor.FindName("CommunicationWritesGrid") as System.Windows.Controls.DataGrid;
+                var fieldsGrid = communicationEditor.FindName("TriggerFieldsGrid") as System.Windows.Controls.DataGrid;
+                var recipePanel = communicationEditor.FindName("RecipeSwitchPanel") as System.Windows.Controls.Grid;
+                var recipeCommand = communicationEditor.FindName("RecipeCommandFieldCombo") as System.Windows.Controls.ComboBox;
+                var recipeValue = communicationEditor.FindName("RecipeValueFieldCombo") as System.Windows.Controls.ComboBox;
+                var runControls = communicationEditor.FindName("CommunicationRunControls") as System.Windows.Controls.WrapPanel;
+                if (communicationTabs == null || communicationTabs.Items.Count < 2 || writesGrid == null || writesGrid.Columns.Count < 6 ||
+                    fieldsGrid == null || fieldsGrid.Columns.Count < 8 || recipePanel == null || recipeCommand == null || recipeValue == null || runControls == null)
+                    throw new InvalidOperationException("Detached communication editor is missing write mapping, TCP extraction, recipe switching, or run controls.");
+                communicationEditor.Close();
+            }
+
+            Console.WriteLine("PASS MAIN LAYOUT: flow and live image are simultaneous, legacy property pane is removed, and hardware status is visible");
+            return 0;
+        }
+
+        private static int TestDeviceHealth()
+        {
+            var instances = new List<FakeCameraProvider>();
+            var discovery = new FakeCameraProvider("Hikrobot");
+            var connectAttempts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            Func<string, bool> shouldFail = deviceId =>
+            {
+                int count; connectAttempts.TryGetValue(deviceId, out count); count++; connectAttempts[deviceId] = count;
+                return string.Equals(deviceId, "HEALTH-CAMERA", StringComparison.OrdinalIgnoreCase) ? count <= 2
+                    : string.Equals(deviceId, "MISSING-CAMERA", StringComparison.OrdinalIgnoreCase);
+            };
+            var factories = new Dictionary<string, Func<ICameraProvider>>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "Hikrobot", () => { var provider = new FakeCameraProvider("Hikrobot", null, shouldFail); instances.Add(provider); return provider; } }
+            };
+            using (var visionMaster = new FakeVisionMaster())
+            using (var visionPro = new FakeVisionPro())
+            using (var halcon = new FakeHalcon())
+            using (var cameras = new CameraRegistry(new ICameraProvider[] { discovery }, factories))
+            using (var communications = new CommunicationRegistry())
+            using (var lights = new LightControllerRegistry(new RecordingLightSdk()))
+            {
+                var model = new MainViewModel(visionMaster, visionPro, halcon, cameras, communications, null, lights);
+                var camera = model.Cameras[0];
+                camera.Enabled = true; camera.Vendor = "Hikrobot"; camera.DeviceId = "HEALTH-CAMERA";
+                var communication = model.Communications[0];
+                var portProbe = new TcpListener(IPAddress.Loopback, 0); portProbe.Start();
+                var communicationPort = ((IPEndPoint)portProbe.LocalEndpoint).Port; portProbe.Stop();
+                communication.Name = "HEALTH_TCP_SERVER"; communication.Protocol = "TCP/IP Server";
+                communication.Host = "127.0.0.1"; communication.Port = communicationPort; communication.Enabled = true;
+                model.StartAutomaticDeviceReconnect();
+                var cameraHealth = model.DeviceHealth.Devices.FirstOrDefault(x => x.Kind == DeviceHealthKind.Camera);
+                if (cameraHealth == null || cameraHealth.State != DeviceHealthState.Connecting)
+                    throw new InvalidOperationException("Camera was not shown as connecting during automatic retries.");
+
+                WaitUntil(() => { model.RefreshDeviceHealthStatus(); return cameraHealth.IsOnline; }, 7000, "Camera did not become online after automatic retries.");
+                if (cameraHealth.StatusColorHex != DeviceHealthVisuals.OnlineColorHex || !connectAttempts.ContainsKey("HEALTH-CAMERA") || connectAttempts["HEALTH-CAMERA"] != 3)
+                    throw new InvalidOperationException("Camera retry count or online/green transition was incorrect.");
+
+                WaitUntil(() => communications.GetConnectionSnapshot(communication).IsListening, 3000, "Communication server was not started automatically.");
+                model.RefreshDeviceHealthStatus();
+                var communicationHealth = model.DeviceHealth.Devices.FirstOrDefault(x => x.Kind == DeviceHealthKind.Communication);
+                if (communicationHealth == null || communicationHealth.State != DeviceHealthState.Connecting || communicationHealth.StatusColorHex == DeviceHealthVisuals.OfflineColorHex)
+                    throw new InvalidOperationException("Listening TCP server without clients should be waiting/connecting, not offline/red.");
+                communication.Enabled = false;
+                model.RefreshDeviceHealthStatus();
+
+                var light = new LightControllerDefinition { Name = "HealthLight", StationName = camera.StationName, Enabled = true };
+                model.LightControllers.Add(light);
+                model.RefreshDeviceHealthStatus();
+                var lightHealth = model.DeviceHealth.Devices.FirstOrDefault(x => x.Kind == DeviceHealthKind.LightController);
+                if (lightHealth == null || lightHealth.State != DeviceHealthState.Offline)
+                    throw new InvalidOperationException("Configured but disconnected light controller was not shown as offline.");
+                if (!lights.TestConnection(light).Success) throw new InvalidOperationException("Fake light controller did not connect.");
+                model.RefreshDeviceHealthStatus();
+                if (!lightHealth.IsOnline) throw new InvalidOperationException("Connected light controller was not shown as online.");
+
+                model.RefreshProjectTree();
+                var stationGroup = model.ProjectTree[0].Children.First(x => x.Kind == "Stations");
+                var stationNode = stationGroup.Children.First();
+                var cameraNode = stationNode.Children.First(x => x.Kind == "Camera");
+                var lightNode = stationNode.Children.First(x => x.Kind == "LightController");
+                if (cameraNode.DeviceHealth == null || !cameraNode.DeviceHealth.IsOnline || lightNode.DeviceHealth == null || !lightNode.DeviceHealth.IsOnline)
+                    throw new InvalidOperationException("Project tree hardware nodes are not bound to live health entries.");
+                if (!model.DeviceHealth.Summary.IsReady || model.DeviceHealth.SummaryColorHex != DeviceHealthVisuals.OnlineColorHex)
+                    throw new InvalidOperationException("All-online hardware summary was not shown as ready/green.");
+
+                cameras.Disconnect(camera.Vendor, camera.DeviceId);
+                model.RefreshDeviceHealthStatus();
+                if (cameraHealth.State == DeviceHealthState.Offline || cameraHealth.State == DeviceHealthState.Fault)
+                    throw new InvalidOperationException("Disconnected camera was shown red before automatic reconnect completed three attempts.");
+                WaitUntil(() => { model.RefreshDeviceHealthStatus(); return cameraHealth.IsOnline; }, 4000, "Disconnected camera did not reconnect automatically.");
+
+                var missing = new CameraDefinition { Name = "MissingCamera", StationName = camera.StationName, Enabled = true, Vendor = "Hikrobot", DeviceId = "MISSING-CAMERA" };
+                model.Cameras.Add(missing);
+                model.RefreshDeviceHealthStatus();
+                var missingHealth = model.DeviceHealth.Devices.FirstOrDefault(x => x.Kind == DeviceHealthKind.Camera && x.DisplayName == "MissingCamera");
+                WaitUntil(() => { model.RefreshDeviceHealthStatus(); missingHealth = model.DeviceHealth.Devices.FirstOrDefault(x => x.Kind == DeviceHealthKind.Camera && x.DisplayName == "MissingCamera"); return missingHealth != null && missingHealth.State == DeviceHealthState.Offline; }, 7000, "Missing camera was not marked offline after three retries.");
+                if (connectAttempts["MISSING-CAMERA"] != 3 || missingHealth.StatusColorHex != DeviceHealthVisuals.OfflineColorHex)
+                    throw new InvalidOperationException("Missing camera was not marked red after exactly three failed retries.");
+                model.ShutdownUiServices();
+            }
+            Console.WriteLine("PASS DEVICE HEALTH: three-attempt camera reconnect, automatic communication startup, waiting server state, recovery and red-after-three-failures");
+            return 0;
+        }
+
+        private static int TestNodeStatusLifecycle()
+        {
+            var previousLanguage = LocalizationService.CurrentLanguage;
+            try
+            {
+                LocalizationService.SetLanguage("zh-CN");
+                var statusNode = FlowNodeViewModel.Create("状态节点", "LogNode", "数据", "Common");
+                var expected = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    { "Idle", "未运行" }, { "Running", "运行中" }, { "Ok", "成功" }, { "Ng", "检测不合格" },
+                    { "Error", "失败" }, { "Timeout", "超时" }, { "Skipped", "已跳过" }
+                };
+                foreach (var pair in expected)
+                {
+                    statusNode.Enabled = true;
+                    statusNode.Status = pair.Key;
+                    if (!string.Equals(statusNode.DisplayStatus, pair.Value, StringComparison.Ordinal))
+                        throw new InvalidOperationException("Node status display mapping mismatch: " + pair.Key + " -> " + statusNode.DisplayStatus);
+                }
+                statusNode.Enabled = false;
+                statusNode.Status = "Skipped";
+                if (!string.Equals(statusNode.DisplayStatus, "已禁用", StringComparison.Ordinal))
+                    throw new InvalidOperationException("Disabled node did not use the dedicated status text.");
+
+                using (var visionMaster = new FakeVisionMaster())
+                using (var visionPro = new FakeVisionPro())
+                using (var halcon = new FakeHalcon())
+                using (var cameras = new CameraRegistry())
+                using (var communications = new CommunicationRegistry())
+                {
+                    var model = new MainViewModel(visionMaster, visionPro, halcon, cameras, communications);
+                    model.ImagePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".missing");
+                    model.FlowSteps.Clear();
+                    var failed = FlowNodeViewModel.Create("故障节点", "SaveImageNode", "数据", "Common",
+                        "ImageSourceKey", "MissingImage", "Folder", "RunData\\StatusSmoke", "Format", "png");
+                    failed.OnError = "StopFlow";
+                    failed.Status = "Ok";
+                    failed.Message = "stale-success";
+                    var notRun = FlowNodeViewModel.Create("后续节点", "LogNode", "数据", "Common", "Message", "should-not-run");
+                    notRun.Status = "Ok";
+                    notRun.Message = "stale-success";
+                    model.FlowSteps.Add(failed);
+                    model.FlowSteps.Add(notRun);
+                    var beforeCycle = model.RuntimeCycleId;
+                    model.RunAllCommand.Execute(null);
+                    WaitUntil(() => model.RuntimeCycleId > beforeCycle, 3000, "Status lifecycle flow did not finish.");
+                    if (!string.Equals(failed.Status, "Error", StringComparison.OrdinalIgnoreCase) ||
+                        !string.Equals(notRun.Status, "Skipped", StringComparison.OrdinalIgnoreCase) ||
+                        notRun.Message.IndexOf("上游节点失败", StringComparison.Ordinal) < 0)
+                        throw new InvalidOperationException("Stale node states were not reset or downstream nodes were not marked skipped.");
+                }
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(previousLanguage);
+            }
+
+            Console.WriteLine("PASS NODE STATUS LIFECYCLE: localized labels, stale-state reset and downstream skip after failure");
+            return 0;
+        }
+
+        private static int TestNodeParameterEditors()
+        {
+            var camera = new FlowNodeViewModel(NodeCatalog.CreateConfig("CameraGrabNode"));
+            var frameRateEnabled = camera.Parameters.First(x => x.Key == "FrameRateEnabled");
+            if (frameRateEnabled.EditorKind != NodeParameterEditorKind.Boolean || frameRateEnabled.BooleanValue)
+                throw new InvalidOperationException("Camera boolean parameter did not resolve to an unchecked checkbox editor.");
+            frameRateEnabled.BooleanValue = true;
+            if (!string.Equals(frameRateEnabled.Value, "True", StringComparison.Ordinal))
+                throw new InvalidOperationException("Boolean editor did not store the canonical string value.");
+            var checkBox = new System.Windows.Controls.CheckBox { DataContext = frameRateEnabled };
+            checkBox.SetBinding(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, new System.Windows.Data.Binding("BooleanValue")
+            {
+                Mode = System.Windows.Data.BindingMode.TwoWay,
+                UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged
+            });
+            checkBox.IsChecked = false;
+            checkBox.GetBindingExpression(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty).UpdateSource();
+            if (!string.Equals(frameRateEnabled.Value, "False", StringComparison.Ordinal))
+                throw new InvalidOperationException("Checkbox state was not written back to the parameter value.");
+            var triggerSource = camera.Parameters.First(x => x.Key == "TriggerSource");
+            if (triggerSource.EditorKind != NodeParameterEditorKind.Enum || !triggerSource.EnumOptions.Contains("Software") || !triggerSource.AllowCustomEnumValue)
+                throw new InvalidOperationException("Camera enum parameter metadata is incomplete.");
+            triggerSource.Value = "VendorSpecificLine";
+            if (!triggerSource.EnumOptions.Contains("VendorSpecificLine"))
+                throw new InvalidOperationException("Legacy vendor-specific enum value was not preserved in the combo box.");
+            var editableCombo = new System.Windows.Controls.ComboBox { DataContext = triggerSource, ItemsSource = triggerSource.EnumOptions, IsEditable = true };
+            editableCombo.SetBinding(System.Windows.Controls.ComboBox.TextProperty, new System.Windows.Data.Binding("Value")
+            {
+                Mode = System.Windows.Data.BindingMode.TwoWay,
+                UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged
+            });
+            editableCombo.Text = "VendorSpecificLine2";
+            editableCombo.GetBindingExpression(System.Windows.Controls.ComboBox.TextProperty).UpdateSource();
+            if (!string.Equals(triggerSource.Value, "VendorSpecificLine2", StringComparison.Ordinal))
+                throw new InvalidOperationException("Editable enum value was not written back to the parameter value.");
+
+            using (var visionMaster = new FakeVisionMaster())
+            using (var visionPro = new FakeVisionPro())
+            using (var halcon = new FakeHalcon())
+            using (var cameras = new CameraRegistry())
+            using (var communications = new CommunicationRegistry())
+            {
+                var model = new MainViewModel(visionMaster, visionPro, halcon, cameras, communications);
+                try
+                {
+                    var configuredCamera = model.Cameras.First(x => string.Equals(x.StationName, model.StationName, StringComparison.OrdinalIgnoreCase));
+                    configuredCamera.UserSet = "UserSet3";
+                    configuredCamera.ExposureUs = 24680;
+                    configuredCamera.Gain = 7.5;
+                    configuredCamera.TriggerMode = "On";
+                    configuredCamera.TriggerSource = "Line1";
+                    configuredCamera.PixelFormat = "Mono12";
+                    configuredCamera.FrameRateEnabled = true;
+                    configuredCamera.FrameRate = 22.5;
+                    var cameraSource = new FlowNodeViewModel(NodeCatalog.CreateConfig("CameraGrabNode"));
+                    var cameraWindow = new NodeParameterEditorWindow(cameraSource, null, null, null,
+                        model.ResolveNodeParameterEditor, null, model.SyncCameraDraftFromSelection);
+                    var cameraNameDraft = cameraWindow.EditSession.DraftNode.Parameters.First(x => x.Key == "CameraName");
+                    cameraNameDraft.Value = configuredCamera.Name;
+                    var cameraDraft = cameraWindow.EditSession.DraftNode;
+                    if (cameraDraft.Get("UserSet", string.Empty) != "UserSet3" || cameraDraft.Get("ExposureUs", string.Empty) != "24680" ||
+                        cameraDraft.Get("Gain", string.Empty) != "7.5" || cameraDraft.Get("TriggerMode", string.Empty) != "On" ||
+                        cameraDraft.Get("TriggerSource", string.Empty) != "Line1" || cameraDraft.Get("PixelFormat", string.Empty) != "Mono12" ||
+                        cameraDraft.Get("FrameRateEnabled", string.Empty) != "True" || cameraDraft.Get("FrameRate", string.Empty) != "22.5")
+                        throw new InvalidOperationException("Selecting a station camera did not hydrate UserSet and the complete camera parameter snapshot in the draft.");
+                    if (cameraSource.Get("UserSet", string.Empty) == "UserSet3")
+                        throw new InvalidOperationException("Camera selection leaked draft parameters into the source node before Apply.");
+                    string cameraApplyError;
+                    if (!cameraWindow.EditSession.Apply(out cameraApplyError) || cameraSource.Get("UserSet", string.Empty) != "UserSet3")
+                        throw new InvalidOperationException("Hydrated camera parameters did not apply to the source node: " + cameraApplyError);
+                    cameraWindow.Close();
+
+                    cameraSource.SetParameter("ExposureUs", "1");
+                    cameraSource.SetParameter("UserSet", "Default");
+                    model.PrepareNodeEditor(cameraSource);
+                    if (cameraSource.Get("ExposureUs", string.Empty) != "24680" || cameraSource.Get("UserSet", string.Empty) != "UserSet3")
+                        throw new InvalidOperationException("Opening an already-bound camera node did not refresh its camera configuration snapshot.");
+                }
+                finally { model.ShutdownUiServices(); }
+            }
+
+            var saveImage = new FlowNodeViewModel(NodeCatalog.CreateConfig("SaveImageNode"));
+            var folder = saveImage.Parameters.First(x => x.Key == "Folder");
+            var format = saveImage.Parameters.First(x => x.Key == "Format");
+            if (folder.EditorKind != NodeParameterEditorKind.Text || format.EditorKind != NodeParameterEditorKind.Enum ||
+                !format.EnumOptions.Contains("png") || format.AllowCustomEnumValue)
+                throw new InvalidOperationException("Save-image text/enum parameter editors were not resolved correctly.");
+            if (!folder.SupportsPathBrowse || !folder.IsFolderPathParameter || folder.IsFilePathParameter)
+                throw new InvalidOperationException("Folder parameters did not expose the folder browser editor.");
+            var combo = new System.Windows.Controls.ComboBox { DataContext = format, ItemsSource = format.EnumOptions, IsEditable = format.AllowCustomEnumValue };
+            combo.SetBinding(System.Windows.Controls.ComboBox.TextProperty, new System.Windows.Data.Binding("Value")
+            {
+                Mode = System.Windows.Data.BindingMode.TwoWay,
+                UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged
+            });
+            combo.SelectedItem = "png";
+            combo.GetBindingExpression(System.Windows.Controls.ComboBox.TextProperty).UpdateSource();
+            if (!string.Equals(format.Value, "png", StringComparison.Ordinal))
+                throw new InvalidOperationException("Combo box selection was not written back to the parameter value.");
+            saveImage.SetParameter("RunWhenMode", "Equals");
+            if (saveImage.Parameters.First(x => x.Key == "RunWhenMode").EditorKind != NodeParameterEditorKind.Enum)
+                throw new InvalidOperationException("Generic run-condition enum did not use a combo box editor.");
+
+            var mutable = FlowNodeViewModel.Create("类型切换", "DelayNode", "通用", "Common", "Format", "bmp");
+            if (mutable.Parameters[0].EditorKind != NodeParameterEditorKind.Text)
+                throw new InvalidOperationException("Unknown parameter should remain a text editor.");
+            mutable.NodeType = "SaveImageNode";
+            if (mutable.Parameters[0].EditorKind != NodeParameterEditorKind.Enum)
+                throw new InvalidOperationException("Parameter metadata did not refresh after changing node type.");
+            var yoloModelPath = new FlowNodeViewModel(NodeCatalog.CreateConfig("YoloDetectionNode")).Parameters.First(x => x.Key == "ModelPath");
+            if (!yoloModelPath.SupportsPathBrowse || !yoloModelPath.IsFilePathParameter || yoloModelPath.IsFolderPathParameter)
+                throw new InvalidOperationException("ModelPath did not expose the file browser editor.");
+
+            var visualNode = new FlowNodeViewModel(NodeCatalog.CreateConfig("VisionProToolBlockNode"));
+            var visualInputMode = visualNode.Parameters.FirstOrDefault(x => x.Key == "ImageInputMode");
+            var visualFolderSort = visualNode.Parameters.FirstOrDefault(x => x.Key == "FolderSort");
+            if (visualInputMode == null || visualFolderSort == null ||
+                visualInputMode.EditorKind != NodeParameterEditorKind.Enum || !visualInputMode.EnumOptions.Contains("FolderSequence") ||
+                visualFolderSort.EditorKind != NodeParameterEditorKind.Enum || !visualFolderSort.EnumOptions.Contains("ModifiedDescending"))
+                throw new InvalidOperationException("Classic visual nodes lost folder-sequence parameters or typed selectors.");
+            var visionMasterNode = new FlowNodeViewModel(NodeCatalog.CreateConfig("VisionMasterProcedureNode"));
+            var solutionPassword = visionMasterNode.Parameters.FirstOrDefault(x => x.Key == "SolutionPassword");
+            if (solutionPassword == null || !solutionPassword.IsPasswordParameter)
+                throw new InvalidOperationException("VisionMaster Solution password is missing or is no longer marked for masked editing.");
+
+            var visualActions = new[]
+            {
+                new NodeParameterEditorAction("run-node", "运行", delegate { }),
+                new NodeParameterEditorAction("reset-image-sequence", "重置序列", delegate { })
+            };
+            var visualWindow = new NodeParameterEditorWindow(visualNode, null, null, null,
+                new NodeParameterEditorResolver(delegate(FlowNodeViewModel draft, string key)
+                {
+                    return string.Equals(key, "ImageSourceKey", StringComparison.OrdinalIgnoreCase)
+                        ? new NodeParameterEditorDefinition(NodeParameterEditorKind.Enum, new[] { "CameraImagePath", "StationImage" }, true)
+                        : NodeCatalog.ResolveParameterEditor(draft.NodeType, key);
+                }), visualActions);
+            var dynamicImageSource = visualWindow.EditSession.DraftNode.Parameters.First(x => x.Key == "ImageSourceKey");
+            if (dynamicImageSource.EditorKind != NodeParameterEditorKind.Enum || !dynamicImageSource.EnumOptions.Contains("StationImage") ||
+                !visualWindow.QuickActionIds.Contains("run-node") || !visualWindow.QuickActionIds.Contains("reset-image-sequence"))
+                throw new InvalidOperationException("Detached node editor lost dynamic route selectors or contextual node actions.");
+            visualWindow.Close();
+
+            var source = new FlowNodeViewModel(NodeCatalog.CreateConfig("DelayNode"));
+            using (var session = new NodeEditSession(source))
+            {
+                session.DraftNode.SetParameter("DelayMs", "250");
+                if (!session.IsDirty || source.Get("DelayMs", string.Empty) != "100")
+                    throw new InvalidOperationException("Node edit draft leaked into the source before Apply.");
+                session.DiscardDraft();
+                if (session.IsDirty || session.DraftNode.Get("DelayMs", string.Empty) != "100")
+                    throw new InvalidOperationException("DiscardDraft did not restore the last applied node values.");
+                session.DraftNode.SetParameter("DelayMs", "300");
+                string applyError;
+                if (!session.Apply(out applyError) || source.Get("DelayMs", string.Empty) != "300" || session.IsDirty || !session.HasAppliedChanges)
+                    throw new InvalidOperationException("Node edit Apply failed: " + applyError);
+                session.RestoreOpeningDraft();
+                if (!session.IsDirty || session.DraftNode.Get("DelayMs", string.Empty) != "100")
+                    throw new InvalidOperationException("RestoreOpeningDraft did not restore the opening snapshot as a draft.");
+            }
+
+            var specializedFactoryCalls = 0;
+            var manager = new NodeEditorWindowManager();
+            var editorExpectations = new[]
+            {
+                Tuple.Create("HalconProcedureNode", true),
+                Tuple.Create("VisionProToolBlockNode", true),
+                Tuple.Create("VisionMasterProcedureNode", true),
+                Tuple.Create("CSharpScriptNode", true),
+                Tuple.Create("CommunicationWriteNode", true),
+                Tuple.Create("YoloDetectionNode", false),
+                Tuple.Create("YoloSegmentationNode", false),
+                Tuple.Create("YoloClassificationNode", false),
+                Tuple.Create("YoloPoseNode", false),
+                Tuple.Create("YoloObbNode", false),
+                Tuple.Create("LimitJudgeNode", false)
+            };
+            foreach (var expectation in editorExpectations)
+            {
+                var configuredNode = new FlowNodeViewModel(NodeCatalog.CreateConfig(expectation.Item1));
+                if (configuredNode.Parameters.Count == 0)
+                    throw new InvalidOperationException(expectation.Item1 + " lost its predefined node parameters.");
+                NodeSpecializedEditorOpener opener = new NodeSpecializedEditorOpener(delegate
+                {
+                    specializedFactoryCalls++;
+                    return new System.Windows.Window();
+                });
+                var opened = manager.OpenOrActivate(configuredNode, null, opener);
+                var parameterWindow = opened as NodeParameterEditorWindow;
+                if (parameterWindow == null || parameterWindow.HasSpecializedEditorAction != expectation.Item2 || specializedFactoryCalls != 0)
+                    throw new InvalidOperationException(expectation.Item1 + " did not preserve the parameter window as the primary editor.");
+                if (!manager.TryClose(configuredNode.NodeId))
+                    throw new InvalidOperationException(expectation.Item1 + " parameter window could not be closed by the editor manager.");
+            }
+
+            var trainedYolo = new FlowNodeViewModel(NodeCatalog.CreateConfig("YoloDetectionNode"));
+            var trainedWindow = manager.OpenOrActivate(trainedYolo) as NodeParameterEditorWindow;
+            if (trainedWindow == null || !manager.TryMergeExternalParameter(trainedYolo.NodeId, "ModelPath", "trained-model.onnx") ||
+                trainedWindow.EditSession.DraftNode.Get("ModelPath", string.Empty) != "trained-model.onnx" || !trainedWindow.EditSession.IsDirty)
+                throw new InvalidOperationException("External YOLO training result was not merged into the open parameter draft.");
+            trainedWindow.EditSession.DiscardDraft();
+            if (!manager.TryClose(trainedYolo.NodeId))
+                throw new InvalidOperationException("YOLO parameter window could not be closed after external result merge.");
+
+            Console.WriteLine("PASS NODE PARAMETER EDITORS: typed/dynamic values, isolated drafts, contextual actions, and parameter-first platform/script editing");
+            return 0;
+        }
+
         private static int TestRuntimeUi()
         {
             Func<double, bool> finite = value => !double.IsNaN(value) && !double.IsInfinity(value);
@@ -405,6 +933,30 @@ namespace VisionFlowStudio.SmokeTests
             using (var communications = new CommunicationRegistry())
             {
                 var model = new MainViewModel(visionMaster, visionPro, halcon, cameras, communications);
+                var logToken = "runtime-file-log-" + Guid.NewGuid().ToString("N");
+                var logPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "RunData", "Logs", "VisionFlowStudio_" + DateTime.Now.ToString("yyyyMMdd") + ".log");
+                model.ReportApplicationLog("TEST", logToken);
+                var logWatch = Stopwatch.StartNew();
+                string persistedLogLine = null;
+                while (logWatch.ElapsedMilliseconds < 2000 && persistedLogLine == null)
+                {
+                    if (File.Exists(logPath))
+                    {
+                        using (var logStream = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                        using (var logReader = new StreamReader(logStream))
+                        {
+                            string line;
+                            while ((line = logReader.ReadLine()) != null)
+                            {
+                                if (line.Contains(logToken)) persistedLogLine = line;
+                            }
+                        }
+                    }
+                    if (persistedLogLine == null) Thread.Sleep(20);
+                }
+                if (persistedLogLine == null || !persistedLogLine.StartsWith(DateTime.Now.ToString("yyyy-MM-dd"), StringComparison.Ordinal) ||
+                    !persistedLogLine.Contains("[TEST]"))
+                    throw new InvalidOperationException("Runtime log entry was not persisted to the daily RunData log file.");
                 if (model.FlowSteps.Count == 0) throw new InvalidOperationException("Default flow must contain a node for delete/undo verification.");
                 var originalNodeCount = model.FlowSteps.Count;
                 var deletedIndex = Math.Min(1, originalNodeCount - 1);
@@ -473,8 +1025,8 @@ namespace VisionFlowStudio.SmokeTests
                     model.RunAllCommand.Execute(null);
                     WaitUntil(() => model.RuntimeCycleId == 3, 3000, "Visual flow runtime snapshot was not committed.");
                     var boundSnapshot = model.ResolveRuntimeImageDocument("$Image." + boundFlowDocument.Key);
-                    if (boundSnapshot == null || boundSnapshot.Source == null || boundSnapshot.Source.PixelWidth != 2 || boundSnapshot.Source.PixelHeight != 2)
-                        throw new InvalidOperationException("The executed flow did not publish its visual-node input image to the bound runtime image document.");
+                    if (boundSnapshot == null || boundSnapshot.Source == null || boundSnapshot.Source.PixelWidth != 2 || boundSnapshot.Source.PixelHeight != 1)
+                        throw new InvalidOperationException("The executed flow did not promote the visual-node result image to the live flow preview.");
                     var halconOutputBinding = model.AvailableRuntimeImageBindings.FirstOrDefault(x =>
                         x.Display.IndexOf("HALCON流程图像", StringComparison.OrdinalIgnoreCase) >= 0 &&
                         x.Display.EndsWith("/ ResultImage", StringComparison.OrdinalIgnoreCase));
@@ -724,9 +1276,204 @@ namespace VisionFlowStudio.SmokeTests
                 }
             }
 
-            Console.WriteLine("PASS RUNTIME UI: compact application-themed confirmation dialog; defaults; confirmed node delete/cancel/undo restore; deep clone; normalization; encrypted project roundtrip; atomic cycle bindings/images/statistics; visual-flow image refresh; all-flow image-only bindings; operator parameter lock/unlock and initial access label; CPU-memory thresholds; active command-button colors; hit-test/move/resize/page navigation/adaptive text; whitelist/unknown presenters; STA designer/dashboard windows");
+            Console.WriteLine("PASS RUNTIME UI: daily UTF-8 RunData file logging; compact application-themed confirmation dialog; defaults; confirmed node delete/cancel/undo restore; deep clone; normalization; encrypted project roundtrip; atomic cycle bindings/images/statistics; visual-flow image refresh; all-flow image-only bindings; operator parameter lock/unlock and initial access label; CPU-memory thresholds; active command-button colors; hit-test/move/resize/page navigation/adaptive text; whitelist/unknown presenters; STA designer/dashboard windows");
             return 0;
         }
+        private static int TestAiFlowPlanCompiler()
+        {
+            var plan = new AiFlowPlan
+            {
+                Summary = "定位引导流程",
+                Operation = "replace",
+                Cameras = new List<AiResourcePlan>
+                {
+                    new AiResourcePlan { Name = "CAM_01", Properties = new List<AiPropertyPlan>
+                    {
+                        new AiPropertyPlan { Key = "Vendor", Value = "Hikrobot" },
+                        new AiPropertyPlan { Key = "TriggerMode", Value = "On" },
+                        new AiPropertyPlan { Key = "TriggerSource", Value = "Line0" }
+                    }}
+                },
+                Communications = new List<AiResourcePlan>
+                {
+                    new AiResourcePlan { Name = "PLC_01", Properties = new List<AiPropertyPlan>
+                    {
+                        new AiPropertyPlan { Key = "Protocol", Value = "Siemens S7Net" },
+                        new AiPropertyPlan { Key = "PlcModel", Value = "S1200" },
+                        new AiPropertyPlan { Key = "Host", Value = "192.168.0.10" }
+                    }}
+                },
+                Nodes = new List<AiFlowNodePlan>
+                {
+                    new AiFlowNodePlan { NodeType = "CameraGrabNode", NodeName = "采集定位图像", Enabled = true, TimeoutMs = 30000, OnError = "StopFlow", Parameters = new List<AiPropertyPlan>
+                    {
+                        new AiPropertyPlan { Key = "CameraName", Value = "CAM_01" },
+                        new AiPropertyPlan { Key = "TriggerMode", Value = "On" },
+                        new AiPropertyPlan { Key = "TriggerSource", Value = "Line0" }
+                    }},
+                    new AiFlowNodePlan { NodeType = "VisionProToolBlockNode", NodeName = "定位算法", Enabled = true, TimeoutMs = 5000, OnError = "StopFlow", Parameters = new List<AiPropertyPlan>
+                    {
+                        new AiPropertyPlan { Key = "ToolBlockPath", Value = "" },
+                        new AiPropertyPlan { Key = "ImageSourceKey", Value = "采集定位图像.CameraImagePath" }
+                    }},
+                    new AiFlowNodePlan { NodeType = "CommunicationWriteNode", NodeName = "写入XYR", Enabled = true, TimeoutMs = 3000, OnError = "StopFlow", Parameters = new List<AiPropertyPlan>
+                    {
+                        new AiPropertyPlan { Key = "Channel", Value = "PLC_01" },
+                        new AiPropertyPlan { Key = "WriteCount", Value = "3" },
+                        new AiPropertyPlan { Key = "Write0.Enabled", Value = "True" }, new AiPropertyPlan { Key = "Write0.Address", Value = "DB1.0" }, new AiPropertyPlan { Key = "Write0.SourceKey", Value = "定位算法.X" }, new AiPropertyPlan { Key = "Write0.DataType", Value = "Float" },
+                        new AiPropertyPlan { Key = "Write1.Enabled", Value = "True" }, new AiPropertyPlan { Key = "Write1.Address", Value = "DB1.4" }, new AiPropertyPlan { Key = "Write1.SourceKey", Value = "定位算法.Y" }, new AiPropertyPlan { Key = "Write1.DataType", Value = "Float" },
+                        new AiPropertyPlan { Key = "Write2.Enabled", Value = "True" }, new AiPropertyPlan { Key = "Write2.Address", Value = "DB1.8" }, new AiPropertyPlan { Key = "Write2.SourceKey", Value = "定位算法.R" }, new AiPropertyPlan { Key = "Write2.DataType", Value = "Float" }
+                    }}
+                }
+            };
+            var compiled = AiFlowPlanCompiler.Compile(plan, new CameraDefinition[0], new CommunicationDefinition[0], "Station_01");
+            if (!compiled.IsValid || compiled.Nodes.Count != 3 || compiled.Cameras.Count != 1 || compiled.Communications.Count != 1) throw new InvalidOperationException("AI flow plan did not compile expected resources and nodes: " + string.Join(" | ", compiled.Errors));
+            if (compiled.Cameras[0].TriggerMode != "On" || compiled.Cameras[0].TriggerSource != "Line0") throw new InvalidOperationException("AI camera hard-trigger properties were not compiled.");
+            var communicationNode = compiled.Nodes.Single(x => x.NodeType == "CommunicationWriteNode");
+            if (!communicationNode.Parameters.Any(x => x.Key == "Write2.SourceKey" && x.Value == "定位算法.R")) throw new InvalidOperationException("AI multi-write mappings were not compiled.");
+            var preserved = AiFlowPlanCompiler.Compile(new AiFlowPlan
+            {
+                Cameras = new List<AiResourcePlan> { new AiResourcePlan { Name = "CAM_KEEP", Properties = new List<AiPropertyPlan> { new AiPropertyPlan { Key = "DeviceId", Value = "" } } } },
+                Communications = new List<AiResourcePlan> { new AiResourcePlan { Name = "PLC_KEEP", Properties = new List<AiPropertyPlan> { new AiPropertyPlan { Key = "Host", Value = "" } } } }
+            }, new[] { new CameraDefinition { Name = "CAM_KEEP", StationName = "Station_01", DeviceId = "SN-KEEP" } }, new[] { new CommunicationDefinition { Name = "PLC_KEEP", Host = "192.168.1.20" } }, "Station_01");
+            if (preserved.Cameras.Single().DeviceId != "SN-KEEP" || preserved.Communications.Single().Host != "192.168.1.20") throw new InvalidOperationException("AI blank values erased existing device identity or host configuration.");
+
+            var invalid = new AiFlowPlan { Nodes = new List<AiFlowNodePlan> { new AiFlowNodePlan { NodeType = "CameraGrabNode", NodeName = "非法节点", Parameters = new List<AiPropertyPlan> { new AiPropertyPlan { Key = "DangerousParameter", Value = "1" } } } } };
+            var rejected = AiFlowPlanCompiler.Compile(invalid, new CameraDefinition[0], new CommunicationDefinition[0], "Station_01");
+            if (rejected.IsValid || !rejected.Errors.Any(x => x.IndexOf("DangerousParameter", StringComparison.OrdinalIgnoreCase) >= 0)) throw new InvalidOperationException("AI parameter allow-list did not reject an unknown parameter.");
+            var rejectedPreview = rejected.ToPreviewText();
+            if (rejectedPreview.IndexOf("错误（必须修正后才能应用）", StringComparison.Ordinal) < 0 || rejectedPreview.IndexOf("错误（必须修正后才能应用）", StringComparison.Ordinal) > rejectedPreview.IndexOf("流程节点", StringComparison.Ordinal)) throw new InvalidOperationException("AI validation errors are not shown before the generated node preview.");
+
+            var halconPlan = new AiHalconProcedurePlan
+            {
+                Summary = "阈值分割草稿", ProcedureName = "AiThreshold",
+                InputIconic = new List<AiHalconParameterPlan> { new AiHalconParameterPlan { Name = "Image", Dimension = 0 } },
+                OutputIconic = new List<AiHalconParameterPlan> { new AiHalconParameterPlan { Name = "ResultRegion", Dimension = 0 } },
+                InputControl = new List<AiHalconParameterPlan> { new AiHalconParameterPlan { Name = "MinGray", Dimension = 0, DefaultValue = "100" } },
+                OutputControl = new List<AiHalconParameterPlan> { new AiHalconParameterPlan { Name = "IsOK", Dimension = 0 }, new AiHalconParameterPlan { Name = "Area", Dimension = 0 } },
+                BodyLines = new List<string> { "* AI 草稿", "IsOK := false", "threshold (Image, ResultRegion, MinGray, 255)", "area_center (ResultRegion, Area, Row, Column)", "IsOK := Area > 0" }
+            };
+            var halconCompiled = AiHalconProcedureCompiler.Compile(halconPlan);
+            if (halconCompiled.Errors.Count != 0 || string.IsNullOrWhiteSpace(halconCompiled.Xml) || !halconCompiled.Xml.Contains("<procedure name=\"AiThreshold\">") || !halconCompiled.Xml.Contains("<io>")) throw new InvalidOperationException("AI HALCON plan did not compile to the expected HDVP XML: " + string.Join(" | ", halconCompiled.Errors));
+            var halconDocument = XDocument.Parse(halconCompiled.Xml);
+            if ((string)halconDocument.Descendants("procedure").First().Attribute("name") != "AiThreshold" || halconDocument.Descendants("body").Elements("l").Count() != 4) throw new InvalidOperationException("Generated HDVP XML structure mismatch.");
+            var unsafeHalcon = new AiHalconProcedurePlan
+            {
+                ProcedureName = "UnsafeWrite", InputIconic = new List<AiHalconParameterPlan> { new AiHalconParameterPlan { Name = "Image" } },
+                OutputControl = new List<AiHalconParameterPlan> { new AiHalconParameterPlan { Name = "IsOK" } }, BodyLines = new List<string> { "IsOK := false", "write_image (Image, 'png', 0, 'output.png')" }
+            };
+            var unsafeResult = AiHalconProcedureCompiler.Compile(unsafeHalcon);
+            if (unsafeResult.Errors.Count == 0 || !unsafeResult.Errors.Any(x => x.IndexOf("write_image", StringComparison.OrdinalIgnoreCase) >= 0)) throw new InvalidOperationException("AI HALCON safety policy did not reject write_image.");
+            var settings = new ApplicationSettings(); settings.SetDeepSeekApiKey("sk-local-roundtrip-test");
+            if (settings.GetDeepSeekApiKey() != "sk-local-roundtrip-test") throw new InvalidOperationException("DeepSeek API key DPAPI roundtrip failed.");
+            settings.SetAiProfile(AiProviderCatalog.Kimi, "https://api.moonshot.cn/v1", "kimi-k2.6", "sk-kimi-local-test");
+            settings.SetAiProfile(AiProviderCatalog.Qwen, "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3.8-max", "sk-qwen-local-test");
+            if (settings.GetAiApiKey(AiProviderCatalog.Kimi) != "sk-kimi-local-test" || settings.GetAiModel(AiProviderCatalog.Kimi) != "kimi-k2.6") throw new InvalidOperationException("Kimi AI profile roundtrip failed.");
+            if (settings.GetAiApiKey(AiProviderCatalog.Qwen) != "sk-qwen-local-test" || settings.GetAiModel(AiProviderCatalog.Qwen) != "qwen3.8-max") throw new InvalidOperationException("Qwen AI profile roundtrip failed.");
+            if (AiProviderCatalog.All.Count != 3) throw new InvalidOperationException("AI provider catalog is incomplete.");
+            if (AiProviderCatalog.BuildChatCompletionsEndpoint("https://api.deepseek.com", AiProviderCatalog.DeepSeek) != "https://api.deepseek.com/chat/completions") throw new InvalidOperationException("DeepSeek endpoint resolution failed.");
+            if (AiProviderCatalog.BuildChatCompletionsEndpoint("https://api.moonshot.cn/v1/", AiProviderCatalog.Kimi) != "https://api.moonshot.cn/v1/chat/completions") throw new InvalidOperationException("Kimi endpoint resolution failed.");
+            if (AiProviderCatalog.BuildChatCompletionsEndpoint("https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", AiProviderCatalog.Qwen) != "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions") throw new InvalidOperationException("Qwen endpoint resolution failed.");
+            if (AiProviderCatalog.SupportsJsonObject(AiProviderCatalog.Qwen, "qwen3-coder-next") || !AiProviderCatalog.SupportsJsonObject(AiProviderCatalog.Qwen, "qwen3.8-max")) throw new InvalidOperationException("Qwen structured-output compatibility selection failed.");
+            Console.WriteLine("PASS AI FLOW PLAN: flow resources + HDVP XML generation + unsafe HALCON operator rejection validated offline");
+            return 0;
+        }
+
+        private static int TestAiHalconRuntimeValidation()
+        {
+            var plan = new AiHalconProcedurePlan
+            {
+                Summary = "HDevEngine 加载探针", ProcedureName = "AiRuntimeProbe",
+                InputIconic = new List<AiHalconParameterPlan> { new AiHalconParameterPlan { Name = "Image" } },
+                OutputControl = new List<AiHalconParameterPlan> { new AiHalconParameterPlan { Name = "IsOK" } },
+                BodyLines = new List<string> { "* generated by AI HDVP smoke test", "IsOK := true" }
+            };
+            var compiled = AiHalconProcedureCompiler.Compile(plan);
+            if (compiled.Errors.Count != 0 || string.IsNullOrWhiteSpace(compiled.Xml)) throw new InvalidOperationException("AI HDVP local compile failed: " + string.Join(" | ", compiled.Errors));
+            var directory = Path.Combine(Path.GetTempPath(), "VisionFlowAiHdvpRuntime_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(directory); var path = Path.Combine(directory, plan.ProcedureName + ".hdvp"); File.WriteAllText(path, compiled.Xml, new System.Text.UTF8Encoding(false));
+                using (var adapter = new HalconAdapter())
+                {
+                    var validation = ((IHalconProcedureValidator)adapter).ValidateProcedure(path);
+                    if (!validation.IsValid) throw new InvalidOperationException("Generated HDVP was rejected by HDevEngine: " + validation.Message);
+                    using (var visionMaster = new FakeVisionMaster())
+                    using (var visionPro = new FakeVisionPro())
+                    using (var cameras = new CameraRegistry())
+                    using (var communications = new CommunicationRegistry())
+                    {
+                        var vm = new MainViewModel(visionMaster, visionPro, adapter, cameras, communications);
+                        vm.HalconProcedurePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "VisionPrograms", "VisionFlowSmoke.hdvp");
+                        var flowPlan = new AiFlowPlan { Nodes = new List<AiFlowNodePlan> { new AiFlowNodePlan { NodeType = "HalconProcedureNode", NodeName = "HALCON Smoke", Parameters = new List<AiPropertyPlan>() } } };
+                        var flow = AiFlowPlanCompiler.Compile(flowPlan, vm.Cameras, vm.Communications, vm.StationName);
+                        vm.ValidateAndCompleteAiFlowPlan(flow);
+                        var halconNode = flow.Nodes.Single();
+                        var procedurePath = halconNode.Parameters.First(x => x.Key == "ProcedurePath").Value;
+                        var imageInput = halconNode.Parameters.First(x => x.Key == "ImageInputName").Value;
+                        if (!flow.IsValid || string.IsNullOrWhiteSpace(procedurePath) || imageInput != "InputImage") throw new InvalidOperationException("Strict AI flow validation did not bind and inspect the current HDVP: " + string.Join(" | ", flow.Errors));
+                    }
+                    Console.WriteLine("PASS AI HDVP RUNTIME: " + validation.Message);
+                }
+            }
+            finally { try { if (Directory.Exists(directory)) Directory.Delete(directory, true); } catch { } }
+            return 0;
+        }
+
+        private static int TestAiFlowStrictValidation()
+        {
+            using (var visionMaster = new FakeVisionMaster())
+            using (var visionPro = new FakeVisionPro())
+            using (var halcon = new FakeHalcon())
+            using (var cameras = new CameraRegistry())
+            using (var communications = new CommunicationRegistry())
+            {
+                var vm = new MainViewModel(visionMaster, visionPro, halcon, cameras, communications);
+                var invalidScriptPlan = new AiFlowPlan
+                {
+                    Nodes = new List<AiFlowNodePlan>
+                    {
+                        new AiFlowNodePlan { NodeType = "CSharpScriptNode", NodeName = "坐标处理", Parameters = new List<AiPropertyPlan>
+                        {
+                            new AiPropertyPlan { Key = "OutputNames", Value = "OffsetX,OffsetY,ResultOk" },
+                            new AiPropertyPlan { Key = "Code", Value = "Context.SetValue(\"OffsetX\", 0.0); Context.SetValue(\"OffsetY\", 0.0); Context.SetValue(\"ResultOk\", true);" }
+                        }}
+                    }
+                };
+                var invalidScript = AiFlowPlanCompiler.Compile(invalidScriptPlan, vm.Cameras, vm.Communications, vm.StationName);
+                vm.ValidateAndCompleteAiFlowPlan(invalidScript);
+                if (invalidScript.IsValid || !invalidScript.Errors.Any(x => x.IndexOf("Context.SetValue", StringComparison.OrdinalIgnoreCase) >= 0 || x.IndexOf("C# 编译失败", StringComparison.OrdinalIgnoreCase) >= 0))
+                    throw new InvalidOperationException("Strict AI validation did not reject Context.SetValue.");
+
+                var validScriptPlan = new AiFlowPlan
+                {
+                    Nodes = new List<AiFlowNodePlan>
+                    {
+                        new AiFlowNodePlan { NodeType = "CSharpScriptNode", NodeName = "合法脚本", Parameters = new List<AiPropertyPlan>
+                        {
+                            new AiPropertyPlan { Key = "OutputNames", Value = "X,Y" },
+                            new AiPropertyPlan { Key = "Code", Value = "SetOutput(\"X\", 1.0); SetOutput(\"Y\", 2.0);" }
+                        }}
+                    }
+                };
+                var validScript = AiFlowPlanCompiler.Compile(validScriptPlan, vm.Cameras, vm.Communications, vm.StationName);
+                vm.ValidateAndCompleteAiFlowPlan(validScript);
+                var normalizedOutputs = validScript.Nodes[0].Parameters.First(x => x.Key == "OutputNames").Value;
+                if (!validScript.IsValid || normalizedOutputs != "X;Y") throw new InvalidOperationException("Strict AI validation did not normalize and compile a valid script: " + string.Join(" | ", validScript.Errors));
+
+                vm.HalconProcedurePath = string.Empty;
+                var missingHdvpPlan = new AiFlowPlan
+                {
+                    Nodes = new List<AiFlowNodePlan> { new AiFlowNodePlan { NodeType = "HalconProcedureNode", NodeName = "HALCON定位", Parameters = new List<AiPropertyPlan> { new AiPropertyPlan { Key = "ProcedurePath", Value = "" } } } }
+                };
+                var missingHdvp = AiFlowPlanCompiler.Compile(missingHdvpPlan, vm.Cameras, vm.Communications, vm.StationName);
+                vm.ValidateAndCompleteAiFlowPlan(missingHdvp);
+                if (missingHdvp.IsValid || !missingHdvp.Errors.Any(x => x.IndexOf("ProcedurePath 为空", StringComparison.OrdinalIgnoreCase) >= 0)) throw new InvalidOperationException("Strict AI validation did not reject an empty HDVP path.");
+            }
+            Console.WriteLine("PASS AI FLOW STRICT: invalid C# rejected; output delimiters normalized; empty HDVP path rejected before apply");
+            return 0;
+        }
+
         private static int TestCameras()
         {
             var failures = 0;
@@ -1212,12 +1959,32 @@ namespace VisionFlowStudio.SmokeTests
                     throw new InvalidOperationException("Station rename did not propagate to cameras and flows.");
 
                 var recipe = model.Recipes.First(x => x.Name == "Model_A");
+                recipe.ProductCode = "PRODUCT-A";
+                var switchedRecipe = model.AddRecipe();
+                switchedRecipe.ProductCode = "PRODUCT-B";
+                model.ActivateRecipe(recipe);
+                var switchMethod = typeof(MainViewModel).GetMethod("TryHandleRecipeSwitch", BindingFlags.Instance | BindingFlags.NonPublic);
+                var switchTrigger = new CommunicationTriggerDefinition
+                {
+                    RecipeSwitchCommandField = "Command",
+                    RecipeSwitchCommandValue = "SetRecipe",
+                    RecipeSwitchValueField = "Recipe"
+                };
+                var switchData = new Dictionary<string, object>
+                {
+                    { "CommunicationTrigger.Command", "SetRecipe" },
+                    { "CommunicationTrigger.Recipe", "PRODUCT-B" }
+                };
+                var switched = switchMethod != null && Convert.ToBoolean(switchMethod.Invoke(model, new object[] { switchData, switchTrigger }));
+                if (!switched || !string.Equals(model.RecipeName, switchedRecipe.Name, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("TCP recipe switching did not resolve ProductCode to the requested recipe.");
+                model.ActivateRecipe(recipe);
                 model.RenameRecipe(recipe, "Model_Renamed");
                 if (model.RecipeName != "Model_Renamed" || model.StationFlows.Any(x => x.RecipeName == "Model_A") ||
                     model.StationFlows.Where(x => x.RecipeName == "Model_Renamed").Any(x => x.Flow == null || x.Flow.RecipeName != "Model_Renamed"))
                     throw new InvalidOperationException("Recipe rename did not propagate to station flows and active runtime state.");
 
-                Console.WriteLine("PASS STRUCTURE EDITING: trigger selections retained; deferred/cross-flow node paste; station/recipe/flow copy and rename");
+                Console.WriteLine("PASS STRUCTURE EDITING: trigger selections retained; recipe switching; deferred/cross-flow node paste; station/recipe/flow copy and rename");
                 return 0;
             }
         }
@@ -1249,10 +2016,16 @@ namespace VisionFlowStudio.SmokeTests
             var menu = new System.Windows.Controls.Menu();
             var menuItem = new System.Windows.Controls.MenuItem { Header = "文件(_F)" };
             menu.Items.Add(menuItem);
+            var addNodeButton = new System.Windows.Controls.Button { Content = "＋ 添加节点 ▼" };
+            var addNodeMenu = new System.Windows.Controls.ContextMenu();
+            var addNodeItem = new System.Windows.Controls.MenuItem { Header = "从节点目录选择..." };
+            addNodeMenu.Items.Add(addNodeItem);
+            addNodeButton.ContextMenu = addNodeMenu;
             var inlineText = new System.Windows.Controls.TextBlock();
             var inlineRun = new System.Windows.Documents.Run("模板文字");
             inlineText.Inlines.Add(inlineRun);
             root.Children.Add(menu);
+            root.Children.Add(addNodeButton);
             root.Children.Add(inlineText);
             testWindow.Content = root;
             var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -1260,6 +2033,12 @@ namespace VisionFlowStudio.SmokeTests
             watch.Stop();
             if (!string.Equals(Convert.ToString(menuItem.Header), "File (_F)", StringComparison.Ordinal))
                 throw new InvalidOperationException("Menu header localization failed.");
+            if (!string.Equals(Convert.ToString(addNodeItem.Header), "Select from Node Catalog...", StringComparison.Ordinal))
+                throw new InvalidOperationException("Context-menu localization failed.");
+            if (!string.Equals(LocalizationService.T("深度学习"), "Deep Learning", StringComparison.Ordinal) ||
+                !string.Equals(LocalizationService.T("控件工具箱（双击添加）"), "Control Toolbox (double-click to add)", StringComparison.Ordinal) ||
+                !string.Equals(LocalizationService.TDynamic(@"图像已保存：C:\RunData\Images\1.bmp"), @"Image saved: C:\RunData\Images\1.bmp", StringComparison.Ordinal))
+                throw new InvalidOperationException("Extended UI or runtime-message localization failed.");
             if (!string.Equals(inlineRun.Text, "模板文字", StringComparison.Ordinal))
                 throw new InvalidOperationException("Localization cleared a template TextBlock inline.");
             if (watch.ElapsedMilliseconds > 500)
@@ -1343,22 +2122,25 @@ namespace VisionFlowStudio.SmokeTests
         private sealed class FakeVisionMaster : IVisionMasterAdapter
         {
             public int GetOutputsCallCount { get; private set; }
+            public List<string> ImagePaths { get; } = new List<string>();
             public VisionPlatformStatus GetStatus() { return new VisionPlatformStatus { Name = "VM", Installed = true, Message = "test" }; }
             public System.Collections.Generic.IReadOnlyList<string> LoadSolution(string path, string password) { return new[] { "流程1" }; }
             public System.Collections.Generic.IReadOnlyList<VisionOutputDefinition> GetOutputs(VisionMasterRunConfig config) { GetOutputsCallCount++; return new VisionOutputDefinition[0]; }
-            public NodeRunResult Run(VisionMasterRunConfig config, VisionContext context) { return new NodeRunResult { Status = NodeRunStatus.Ok }; }
+            public NodeRunResult Run(VisionMasterRunConfig config, VisionContext context) { ImagePaths.Add(config.ImagePath); return new NodeRunResult { Status = NodeRunStatus.Ok }; }
             public void CloseSolution() { }
             public void Dispose() { }
         }
         private sealed class FakeVisionPro : IVisionProAdapter
         {
+            public List<string> ImagePaths { get; } = new List<string>();
             public VisionPlatformStatus GetStatus() { return new VisionPlatformStatus { Name = "VP", Installed = true, Message = "test" }; }
             public System.Collections.Generic.IReadOnlyList<VisionOutputDefinition> GetOutputs(VisionProRunConfig config) { return new VisionOutputDefinition[0]; }
-            public NodeRunResult Run(VisionProRunConfig config, VisionContext context) { return new NodeRunResult { Status = NodeRunStatus.Ok }; }
+            public NodeRunResult Run(VisionProRunConfig config, VisionContext context) { ImagePaths.Add(config.ImagePath); return new NodeRunResult { Status = NodeRunStatus.Ok }; }
             public void Dispose() { }
         }
         private sealed class FakeHalcon : IHalconAdapter
         {
+            public List<string> ImagePaths { get; } = new List<string>();
             public VisionPlatformStatus GetStatus() { return new VisionPlatformStatus { Name = "HALCON", Installed = true, Message = "test" }; }
             public System.Collections.Generic.IReadOnlyList<VisionOutputDefinition> GetOutputs(HalconRunConfig config)
             {
@@ -1366,6 +2148,7 @@ namespace VisionFlowStudio.SmokeTests
             }
             public NodeRunResult Run(HalconRunConfig config, VisionContext context)
             {
+                ImagePaths.Add(config.ImagePath);
                 return new NodeRunResult
                 {
                     Status = NodeRunStatus.Ok,
@@ -1414,11 +2197,88 @@ namespace VisionFlowStudio.SmokeTests
                     model.ProjectName = "SourceProject";
                     model.SaveProject(sourceProjectPath, password);
                     model.Communications[0].Name = "GLOBAL_ACTIVE_CHANNEL";
-                    ProjectModeCatalog.Save(catalogPath, new[]
+                    var modeMappings = new[]
                     {
+                        new ProjectModeDefinition { ModeId = 0, DisplayName = "Source", ProjectPath = "Source/Source.vfsproj", Enabled = true },
                         new ProjectModeDefinition { ModeId = 2, DisplayName = "Model 002", ProjectPath = "Mode_002/Model_002.vfsproj", Enabled = true }
-                    });
+                    };
+                    var addressTrigger = new ProjectModeTriggerDefinition
+                    {
+                        Enabled = true, Channel = "GLOBAL_ACTIVE_CHANNEL", Address = "DB7.0", DataType = "Int16", PollIntervalMs = 125
+                    };
+                    ProjectModeCatalog.Save(catalogPath, modeMappings, addressTrigger);
+                    var restoredCatalog = ProjectModeCatalog.Load(catalogPath);
+                    if (restoredCatalog.Version != 2 || restoredCatalog.Trigger == null || !restoredCatalog.Trigger.Enabled ||
+                        restoredCatalog.Trigger.Channel != "GLOBAL_ACTIVE_CHANNEL" || restoredCatalog.Trigger.Address != "DB7.0" ||
+                        restoredCatalog.Trigger.DataType != "Int16" || restoredCatalog.Trigger.PollIntervalMs != 125)
+                        throw new InvalidOperationException("Protocol-neutral project switch trigger did not round trip.");
+                    restoredCatalog.Trigger.Enabled = false;
+                    ProjectModeCatalog.Save(catalogPath, modeMappings, restoredCatalog.Trigger);
                     model.ConfigureProjectSwitching(delegate { return password; }, catalogPath);
+                    var manager = new ProjectModeManagerWindow(model);
+                    try
+                    {
+                        if (!ReferenceEquals(manager.DataContext, model))
+                            throw new InvalidOperationException("Project mode manager did not bind trigger fields to the main view model.");
+                        manager.ShowInTaskbar = false;
+                        manager.ShowActivated = false;
+                        manager.Opacity = 0;
+                        manager.Show();
+                        manager.ApplyTemplate();
+                        manager.UpdateLayout();
+                        var enabledBox = FindBoundElement<System.Windows.Controls.CheckBox>(
+                            manager, System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, "ProjectModeTriggerEnabled");
+                        var channelBox = FindBoundElement<System.Windows.Controls.ComboBox>(
+                            manager, System.Windows.Controls.ComboBox.TextProperty, "ProjectModeTriggerChannel");
+                        var addressBox = FindBoundElement<System.Windows.Controls.TextBox>(
+                            manager, System.Windows.Controls.TextBox.TextProperty, "ProjectModeTriggerAddress");
+                        var intervalBox = FindBoundElement<System.Windows.Controls.TextBox>(
+                            manager, System.Windows.Controls.TextBox.TextProperty, "ProjectModeTriggerPollIntervalMs");
+                        var dataTypeBox = FindBoundElement<System.Windows.Controls.ComboBox>(
+                            manager, System.Windows.Controls.Primitives.Selector.SelectedItemProperty, "ProjectModeTriggerDataType");
+                        var saveButton = FindDefaultButton(manager);
+                        if (enabledBox == null || channelBox == null || addressBox == null || intervalBox == null ||
+                            dataTypeBox == null || saveButton == null || enabledBox.IsChecked != false ||
+                            channelBox.Text != "GLOBAL_ACTIVE_CHANNEL" || addressBox.Text != "DB7.0" ||
+                            intervalBox.Text != "125" || Convert.ToString(dataTypeBox.SelectedItem) != "Int16")
+                            throw new InvalidOperationException("Project mode manager did not hydrate the saved trigger fields.");
+                        channelBox.Text = "TRIGGER_CHANNEL_AFTER_SAVE";
+                        addressBox.Text = "DB9.4";
+                        dataTypeBox.SelectedItem = "UInt16";
+                        intervalBox.Focus();
+                        intervalBox.Text = "275";
+                        saveButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                        var savedCatalog = ProjectModeCatalog.Load(catalogPath);
+                        if (savedCatalog.Trigger == null || savedCatalog.Trigger.Enabled ||
+                            savedCatalog.Trigger.Channel != "TRIGGER_CHANNEL_AFTER_SAVE" ||
+                            savedCatalog.Trigger.Address != "DB9.4" || savedCatalog.Trigger.DataType != "UInt16" ||
+                            savedCatalog.Trigger.PollIntervalMs != 275)
+                            throw new InvalidOperationException("Project mode manager did not save the current trigger field values.");
+                    }
+                    finally { manager.Close(); }
+                    var reopenedManager = new ProjectModeManagerWindow(model);
+                    try
+                    {
+                        reopenedManager.ShowInTaskbar = false;
+                        reopenedManager.ShowActivated = false;
+                        reopenedManager.Opacity = 0;
+                        reopenedManager.Show();
+                        reopenedManager.ApplyTemplate();
+                        reopenedManager.UpdateLayout();
+                        var reopenedChannel = FindBoundElement<System.Windows.Controls.ComboBox>(
+                            reopenedManager, System.Windows.Controls.ComboBox.TextProperty, "ProjectModeTriggerChannel");
+                        var reopenedAddress = FindBoundElement<System.Windows.Controls.TextBox>(
+                            reopenedManager, System.Windows.Controls.TextBox.TextProperty, "ProjectModeTriggerAddress");
+                        var reopenedInterval = FindBoundElement<System.Windows.Controls.TextBox>(
+                            reopenedManager, System.Windows.Controls.TextBox.TextProperty, "ProjectModeTriggerPollIntervalMs");
+                        var reopenedDataType = FindBoundElement<System.Windows.Controls.ComboBox>(
+                            reopenedManager, System.Windows.Controls.Primitives.Selector.SelectedItemProperty, "ProjectModeTriggerDataType");
+                        if (reopenedChannel == null || reopenedAddress == null || reopenedInterval == null || reopenedDataType == null ||
+                            reopenedChannel.Text != "TRIGGER_CHANNEL_AFTER_SAVE" || reopenedAddress.Text != "DB9.4" ||
+                            reopenedInterval.Text != "275" || Convert.ToString(reopenedDataType.SelectedItem) != "UInt16")
+                            throw new InvalidOperationException("Project mode manager did not restore trigger values after reopening.");
+                    }
+                    finally { reopenedManager.Close(); }
                     var processor = (ICommunicationCommandProcessor)model;
                     Func<string, object, CommunicationCommandResponse> send = (command, mode) =>
                     {
@@ -1454,6 +2314,18 @@ namespace VisionFlowStudio.SmokeTests
                     var unknown = send("SetMode", 999);
                     if (Convert.ToInt32(unknown.Fields["Result"]) == 0 || Convert.ToInt32(unknown.Fields["ErrorCode"]) == 0)
                         throw new InvalidOperationException("Unknown mode was accepted.");
+                    var applyAddressValue = typeof(MainViewModel).GetMethod("ApplyProjectModeTriggerValue", BindingFlags.Instance | BindingFlags.NonPublic);
+                    if (applyAddressValue == null) throw new InvalidOperationException("Protocol-neutral project switch handler was not found.");
+                    applyAddressValue.Invoke(model, new object[]
+                    {
+                        (short)0,
+                        new ProjectModeTriggerDefinition { Enabled = true, Channel = "GLOBAL_ACTIVE_CHANNEL", Address = "DB7.0", DataType = "Int16", PollIntervalMs = 125 },
+                        model.Communications[0]
+                    });
+                    if (!string.Equals(model.CurrentProjectPath, sourceProjectPath, StringComparison.OrdinalIgnoreCase) || model.ProjectName != "SourceProject" || model.ActiveProjectModeId != 0)
+                        throw new InvalidOperationException("Address-based project switch value did not load the mapped project.");
+                    if (model.Communications.Count != 1 || model.Communications[0].Name != "GLOBAL_ACTIVE_CHANNEL")
+                        throw new InvalidOperationException("Address-based project switch replaced the global communication configuration.");
                     string stored;
                     var file = Path.Combine(modeDirectory, "main.hdvp"); File.WriteAllText(file, "test");
                     if (!ProjectModeCatalog.TryCreateStoredProgramPath(root, projectPath, "Model_002", file, out stored) || stored != "main.hdvp")
@@ -1476,8 +2348,42 @@ namespace VisionFlowStudio.SmokeTests
                 }
                 finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
             }
-            Console.WriteLine("PASS MODE COMMANDS: global project mapping, complete project switch, preserved communication, unsaved-edit protection, QueryStatus, Heartbeat and project-local paths.");
+            Console.WriteLine("PASS MODE COMMANDS: global trigger persistence, TCP SetMode, address-value project switch, preserved communication, unsaved-edit protection, QueryStatus, Heartbeat and project-local paths.");
             return 0;
+        }
+
+        private static T FindBoundElement<T>(System.Windows.DependencyObject root, System.Windows.DependencyProperty property, string path)
+            where T : System.Windows.DependencyObject
+        {
+            var candidate = root as T;
+            if (candidate != null)
+            {
+                var binding = System.Windows.Data.BindingOperations.GetBinding(candidate, property);
+                if (binding != null && binding.Path != null && string.Equals(binding.Path.Path, path, StringComparison.Ordinal))
+                    return candidate;
+            }
+            foreach (var child in System.Windows.LogicalTreeHelper.GetChildren(root))
+            {
+                var dependencyObject = child as System.Windows.DependencyObject;
+                if (dependencyObject == null) continue;
+                var match = FindBoundElement<T>(dependencyObject, property, path);
+                if (match != null) return match;
+            }
+            return null;
+        }
+
+        private static System.Windows.Controls.Button FindDefaultButton(System.Windows.DependencyObject root)
+        {
+            var candidate = root as System.Windows.Controls.Button;
+            if (candidate != null && candidate.IsDefault) return candidate;
+            foreach (var child in System.Windows.LogicalTreeHelper.GetChildren(root))
+            {
+                var dependencyObject = child as System.Windows.DependencyObject;
+                if (dependencyObject == null) continue;
+                var match = FindDefaultButton(dependencyObject);
+                if (match != null) return match;
+            }
+            return null;
         }
 
         private static int TestImageDocumentRouting()
@@ -1506,8 +2412,9 @@ namespace VisionFlowStudio.SmokeTests
                     var target = documents[1];
                     model.ActivateImageDocument(target);
                     model.FlowSteps.Clear();
-                    model.FlowSteps.Add(FlowNodeViewModel.Create("流程B图像", "HalconProcedureNode", "算法", "HALCON",
-                        "ProcedurePath", "fake.hdvp", "ImagePath", imagePath, "ImageSourceKey", "ImagePath"));
+                    var halconNode = FlowNodeViewModel.Create("流程B图像", "HalconProcedureNode", "算法", "HALCON",
+                        "ProcedurePath", "fake.hdvp", "ImagePath", imagePath, "ImageSourceKey", "ImagePath");
+                    model.FlowSteps.Add(halconNode);
 
                     // Deliberately select another card. Execution must still update only
                     // the active flow document captured at run start.
@@ -1516,11 +2423,15 @@ namespace VisionFlowStudio.SmokeTests
                     model.RunAllCommand.Execute(null);
                     WaitUntil(() => model.RuntimeCycleId > beforeCycle, 3000, "Image routing flow did not finish.");
 
-                    if (target.Source == null || target.Source.PixelWidth != 2 || target.Source.PixelHeight != 2)
-                        throw new InvalidOperationException("The executed flow image document was not refreshed.");
+                    if (target.Source == null || target.Source.PixelWidth != 2 || target.Source.PixelHeight != 1)
+                        throw new InvalidOperationException("The executed flow image document did not show the visual-node result image.");
                     if (!object.ReferenceEquals(documents[0].Source, originalSources[0]) ||
                         !object.ReferenceEquals(documents[2].Source, originalSources[2]))
                         throw new InvalidOperationException("Running one flow refreshed another flow image document.");
+
+                    model.SelectedNode = halconNode;
+                    if (target.Source == null || target.Source.PixelWidth != 2 || target.Source.PixelHeight != 1)
+                        throw new InvalidOperationException("Selecting a visual node replaced the live result with its offline test image.");
                 }
             }
             finally
@@ -1528,7 +2439,54 @@ namespace VisionFlowStudio.SmokeTests
                 if (File.Exists(imagePath)) File.Delete(imagePath);
             }
 
-            Console.WriteLine("PASS IMAGE ROUTING: only the executed flow document refreshed");
+            Console.WriteLine("PASS IMAGE ROUTING: only the executed flow document refreshed, and node selection did not replace the live result with an offline test image");
+            return 0;
+        }
+        private static int TestSaveImageNode()
+        {
+            var testRoot = Path.Combine(Path.GetTempPath(), "VisionFlowSaveImage_" + Guid.NewGuid().ToString("N"));
+            var sourcePath = Path.Combine(testRoot, "source.bmp");
+            var outputFolder = Path.Combine(testRoot, "Images");
+            Directory.CreateDirectory(testRoot);
+            try
+            {
+                var pixels = new byte[] { 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120 };
+                var bitmap = System.Windows.Media.Imaging.BitmapSource.Create(2, 2, 96, 96, System.Windows.Media.PixelFormats.Bgr24, null, pixels, 6);
+                var sourceEncoder = new System.Windows.Media.Imaging.BmpBitmapEncoder();
+                sourceEncoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                using (var stream = File.Create(sourcePath)) sourceEncoder.Save(stream);
+
+                using (var visionMaster = new FakeVisionMaster())
+                using (var visionPro = new FakeVisionPro())
+                using (var halcon = new FakeHalcon())
+                using (var cameras = new CameraRegistry())
+                using (var communications = new CommunicationRegistry())
+                {
+                    var model = new MainViewModel(visionMaster, visionPro, halcon, cameras, communications);
+                    model.FlowSteps.Clear();
+                    model.FlowSteps.Add(FlowNodeViewModel.Create("HALCON图像", "HalconProcedureNode", "算法", "HALCON",
+                        "ProcedurePath", "fake.hdvp", "ImagePath", sourcePath, "ImageSourceKey", "CameraImagePath"));
+                    var saveNode = FlowNodeViewModel.Create("保存图像", "SaveImageNode", "数据", "Common",
+                        "ImageSourceKey", "ImagePath", "Folder", outputFolder, "Format", "png");
+                    model.FlowSteps.Add(saveNode);
+                    var beforeCycle = model.RuntimeCycleId;
+                    model.RunAllCommand.Execute(null);
+                    WaitUntil(() => model.RuntimeCycleId > beforeCycle, 3000, "Save-image flow did not finish.");
+
+                    var files = Directory.Exists(outputFolder) ? Directory.GetFiles(outputFolder, "*.png") : new string[0];
+                    if (saveNode.Status != "Ok" || files.Length != 1 || saveNode.Message.IndexOf(Path.GetFullPath(files[0]), StringComparison.OrdinalIgnoreCase) < 0)
+                        throw new InvalidOperationException("SaveImageNode did not create one PNG file or report its full path.");
+                    var signature = File.ReadAllBytes(files[0]).Take(8).ToArray();
+                    if (!signature.SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
+                        throw new InvalidOperationException("SaveImageNode output did not contain a valid PNG signature.");
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(testRoot)) Directory.Delete(testRoot, true);
+            }
+
+            Console.WriteLine("PASS SAVE IMAGE NODE: upstream image routed, output folder created, PNG encoded and full path reported");
             return 0;
         }
         private static int TestCameraRouting()
@@ -1577,24 +2535,62 @@ namespace VisionFlowStudio.SmokeTests
             }
             if (!mismatchRejected) throw new InvalidOperationException("Actual-device mismatch was not rejected.");
 
-            Console.WriteLine("PASS CAMERA ROUTING: dedicated CAMERA-A/CAMERA-B handles, identity mismatch rejected");
+            var flowInstances = new List<FakeCameraProvider>();
+            var flowFactories = new Dictionary<string, Func<ICameraProvider>>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "Hikrobot", () => { var item = new FakeCameraProvider("Hikrobot"); flowInstances.Add(item); return item; } }
+            };
+            using (var visionMaster = new FakeVisionMaster())
+            using (var visionPro = new FakeVisionPro())
+            using (var halcon = new FakeHalcon())
+            using (var cameras = new CameraRegistry(new ICameraProvider[] { new FakeCameraProvider("Hikrobot") }, flowFactories))
+            using (var communications = new CommunicationRegistry())
+            {
+                var model = new MainViewModel(visionMaster, visionPro, halcon, cameras, communications);
+                var configured = model.Cameras.First(x => string.Equals(x.StationName, model.StationName, StringComparison.OrdinalIgnoreCase));
+                configured.Vendor = "Hikrobot"; configured.DeviceId = "CAMERA-ON-DEMAND"; configured.TriggerMode = "Off";
+                model.FlowSteps.Clear();
+                var cameraNode = FlowNodeViewModel.Create("工业相机采图", "CameraGrabNode", "采集", "Camera", "CameraName", configured.Name, "TimeoutMs", "3000");
+                var offlinePath = Path.Combine(Path.GetTempPath(), "VisionFlowOffline_" + Guid.NewGuid().ToString("N") + ".bmp");
+                model.FlowSteps.Add(cameraNode);
+                model.FlowSteps.Add(FlowNodeViewModel.Create("HALCON 路由验证", "HalconProcedureNode", "算法", "HALCON",
+                    "ProcedurePath", "fake.hdvp", "ImagePath", offlinePath, "ImageSourceKey", cameraNode.NodeName + ".CameraImagePath"));
+                var beforeCycle = model.RuntimeCycleId;
+                model.RunAllCommand.Execute(null);
+                WaitUntil(() => model.RuntimeCycleId > beforeCycle, 3000, "On-demand camera flow did not finish.");
+                var used = flowInstances.SingleOrDefault();
+                if (used == null || used.AcquireCount != 1 || used.StopAcquisitionCount != 1 || used.IsAcquiring)
+                    throw new InvalidOperationException("Camera flow did not stop the acquisition stream after one frame.");
+                var capturedPath = cameraNode.Get("LastImagePath", string.Empty);
+                if (halcon.ImagePaths.Count != 1 || string.IsNullOrWhiteSpace(capturedPath) ||
+                    !string.Equals(halcon.ImagePaths[0], capturedPath, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(halcon.ImagePaths[0], offlinePath, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("HALCON did not receive the explicitly selected camera image route.");
+            }
+
+            Console.WriteLine("PASS CAMERA ROUTING: dedicated handles, identity mismatch rejected, single-frame flow stopped idle acquisition, HALCON consumed the selected camera image");
             return 0;
         }
 
-        private sealed class FakeCameraProvider : ICameraProvider
+        private sealed class FakeCameraProvider : ICameraProvider, ICameraAcquisitionControl
         {
             private readonly string _forcedDeviceId;
-            public FakeCameraProvider(string vendor, string forcedDeviceId = null) { Vendor = vendor; _forcedDeviceId = forcedDeviceId; }
+            private readonly Func<string, bool> _connectShouldFail;
+            public FakeCameraProvider(string vendor, string forcedDeviceId = null, Func<string, bool> connectShouldFail = null) { Vendor = vendor; _forcedDeviceId = forcedDeviceId; _connectShouldFail = connectShouldFail; }
             public string Vendor { get; private set; }
             public bool IsConnected { get; private set; }
             public CameraDeviceInfo ConnectedDevice { get; private set; }
             public int ConnectCount { get; private set; }
+            public int AcquireCount { get; private set; }
+            public int StopAcquisitionCount { get; private set; }
+            public bool IsAcquiring { get; private set; }
             public string LastDeviceId { get; private set; }
             public IReadOnlyList<CameraDeviceInfo> Enumerate() { return new CameraDeviceInfo[0]; }
             public void Connect(string deviceId)
             {
                 ConnectCount++;
                 LastDeviceId = deviceId;
+                if (_connectShouldFail != null && _connectShouldFail(deviceId)) throw new InvalidOperationException("Fake camera unavailable: " + deviceId);
                 var actual = string.IsNullOrWhiteSpace(_forcedDeviceId) ? deviceId : _forcedDeviceId;
                 ConnectedDevice = new CameraDeviceInfo { Vendor = Vendor, DeviceId = actual, SerialNumber = actual, DisplayName = "Fake " + actual };
                 IsConnected = true;
@@ -1603,8 +2599,13 @@ namespace VisionFlowStudio.SmokeTests
             public void ApplySettings(CameraSettings settings) { }
             public void LoadUserSet(string userSet) { }
             public void SaveUserSet(string userSet) { }
-            public CameraFrameData Acquire(int timeoutMs) { return null; }
-            public void Disconnect() { IsConnected = false; ConnectedDevice = null; }
+            public CameraFrameData Acquire(int timeoutMs)
+            {
+                AcquireCount++; IsAcquiring = true;
+                return new CameraFrameData { Width = 2, Height = 2, Stride = 6, BgrPixels = new byte[12], Timestamp = DateTime.Now };
+            }
+            public void StopAcquisition() { StopAcquisitionCount++; IsAcquiring = false; }
+            public void Disconnect() { IsConnected = false; IsAcquiring = false; ConnectedDevice = null; }
             public void Dispose() { Disconnect(); }
         }
         private static int TestHikrobotConnect(string[] args)
@@ -1654,6 +2655,7 @@ namespace VisionFlowStudio.SmokeTests
             TestCommunicationConfigurationRoundTrip();
             TestTcpFlowRouting();
             TestTcpTextRoundTrip();
+            TestTcpDefensiveReceiveLimits();
             TestTcpLengthPrefixedJsonRoundTrip();
             TestTcpReconnectResultRouting();
             TestTcpFlowDispatcherEndToEnd();
@@ -1934,6 +2936,97 @@ namespace VisionFlowStudio.SmokeTests
             Console.WriteLine("PASS TCP/IP text client/server round trip");
         }
 
+        private static void TestTcpDefensiveReceiveLimits()
+        {
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start(); var port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
+            var boundedConfig = new CommunicationDefinition
+            {
+                Name = "TCP_TERMINATOR_LIMIT_TEST", Protocol = "TCP/IP Server", Host = "127.0.0.1", Port = port,
+                TextEncoding = "UTF-8", FrameMode = "Terminator", ReceiveTerminator = "<END>", SendTerminator = "<END>", MaxFrameBytes = 32
+            };
+            using (var server = new CommunicationRegistry())
+            {
+                if (!server.TestConnection(boundedConfig).Success) throw new InvalidOperationException("Terminator limit test server did not start.");
+                using (var rawClient = new TcpClient())
+                {
+                    rawClient.NoDelay = true; rawClient.Connect(IPAddress.Loopback, port);
+                    var stream = rawClient.GetStream();
+                    var maximumBody = new string('A', 32);
+                    var bodyAndPartialTerminator = System.Text.Encoding.UTF8.GetBytes(maximumBody + "<END");
+                    stream.Write(bodyAndPartialTerminator, 0, bodyAndPartialTerminator.Length); stream.Flush();
+                    Thread.Sleep(50);
+                    var incomplete = server.ReceiveText(boundedConfig);
+                    if (!incomplete.Success || incomplete.HasValue)
+                        throw new InvalidOperationException("A maximum-size frame with a partial terminator was rejected or delivered early.");
+                    stream.WriteByte((byte)'>'); stream.Flush();
+                    var boundaryMessage = WaitForTcpMessage(server, boundedConfig, 3000);
+                    if (!string.Equals(boundaryMessage, maximumBody, StringComparison.Ordinal))
+                        throw new InvalidOperationException("Maximum-size terminator frame was not preserved.");
+
+                    var oversized = System.Text.Encoding.UTF8.GetBytes(new string('B', 33));
+                    stream.Write(oversized, 0, oversized.Length); stream.Flush();
+                    var failure = WaitForTcpFailure(server, boundedConfig, 3000);
+                    if (failure.Message == null || failure.Message.IndexOf("超过上限 32 字节", StringComparison.Ordinal) < 0)
+                        throw new InvalidOperationException("Oversized terminator frame did not report a diagnostic length error: " + failure.Message);
+                }
+
+                using (var recoveryClient = new TcpClient())
+                {
+                    recoveryClient.NoDelay = true; recoveryClient.Connect(IPAddress.Loopback, port);
+                    var recoveryFrame = System.Text.Encoding.UTF8.GetBytes("RECOVERED<END>");
+                    var recoveryStream = recoveryClient.GetStream();
+                    recoveryStream.Write(recoveryFrame, 0, recoveryFrame.Length); recoveryStream.Flush();
+                    if (!string.Equals(WaitForTcpMessage(server, boundedConfig, 3000), "RECOVERED", StringComparison.Ordinal))
+                        throw new InvalidOperationException("TCP server did not continue listening after disconnecting the oversized-frame client.");
+                }
+            }
+
+            probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start(); port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
+            var queueConfig = new CommunicationDefinition
+            {
+                Name = "TCP_QUEUE_LIMIT_TEST", Protocol = "TCP/IP Server", Host = "127.0.0.1", Port = port,
+                TextEncoding = "UTF-8", FrameMode = "Terminator", ReceiveTerminator = "\n", SendTerminator = "\n", MaxFrameBytes = 32
+            };
+            using (var server = new CommunicationRegistry())
+            using (var traceText = new StringWriter())
+            using (var traceListener = new TextWriterTraceListener(traceText))
+            {
+                Trace.Listeners.Add(traceListener);
+                try
+                {
+                    if (!server.TestConnection(queueConfig).Success) throw new InvalidOperationException("Queue limit test server did not start.");
+                    using (var rawClient = new TcpClient())
+                    {
+                        rawClient.NoDelay = true; rawClient.Connect(IPAddress.Loopback, port);
+                        var burst = string.Concat(Enumerable.Range(0, 1005).Select(index => "M" + index.ToString("D4") + "\n"));
+                        var bytes = System.Text.Encoding.UTF8.GetBytes(burst);
+                        var stream = rawClient.GetStream();
+                        stream.Write(bytes, 0, bytes.Length); stream.Flush();
+                        WaitUntil(() =>
+                        {
+                            Trace.Flush();
+                            return traceText.ToString().IndexOf("累计丢弃 5 条", StringComparison.Ordinal) >= 0;
+                        }, 3000, "TCP receive queue overflow did not emit a drop diagnostic.");
+                    }
+
+                    var messages = new List<string>();
+                    for (var index = 0; index < 1000; index++) messages.Add(WaitForTcpMessage(server, queueConfig, 3000));
+                    if (messages[0] != "M0005" || messages[messages.Count - 1] != "M1004")
+                        throw new InvalidOperationException("TCP receive queue did not retain the newest 1000 messages after overflow.");
+                    var warning = server.ReceiveText(queueConfig);
+                    if (!warning.Success || warning.HasValue || warning.Message == null || warning.Message.IndexOf("累计丢弃 5 条", StringComparison.Ordinal) < 0)
+                        throw new InvalidOperationException("TCP receive queue drop count was not available as a diagnostic: " + warning.Message);
+                }
+                finally
+                {
+                    Trace.Listeners.Remove(traceListener);
+                }
+            }
+            Console.WriteLine("PASS TCP/IP terminator frame limit, offending-client disconnect and queue-drop diagnostics");
+        }
+
         private static void TestTcpLengthPrefixedJsonRoundTrip()
         {
             var probe = new TcpListener(IPAddress.Loopback, 0);
@@ -2058,6 +3151,18 @@ namespace VisionFlowStudio.SmokeTests
                 Thread.Sleep(20);
             }
             throw new TimeoutException("Timed out waiting for TCP/IP message on " + config.Name);
+        }
+
+        private static CommunicationOperationResult WaitForTcpFailure(CommunicationRegistry registry, CommunicationDefinition config, int timeoutMs)
+        {
+            var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            while (DateTime.UtcNow < deadline)
+            {
+                var result = registry.ReceiveText(config);
+                if (!result.Success) return result;
+                Thread.Sleep(20);
+            }
+            throw new TimeoutException("Timed out waiting for TCP/IP receive failure on " + config.Name);
         }
 
         private static int TestVisionMasterImage(string[] args)
@@ -2316,6 +3421,71 @@ namespace VisionFlowStudio.SmokeTests
             {
                 if (Directory.Exists(tempDirectory)) Directory.Delete(tempDirectory, true);
             }
+        }
+
+        private static int TestHalconDebugObserver()
+        {
+            var tempDirectory = Path.Combine(Path.GetTempPath(), "VisionFlowHalconObserver_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDirectory);
+            try
+            {
+                var procedurePath = Path.Combine(tempDirectory, "DebugObserverProbe.hdvp");
+                var imagePath = Path.Combine(tempDirectory, "probe.png");
+                var body = new XElement("body");
+                HalconScriptBodyCodec.Write(body,
+                    "threshold (Image, Region, 0, 128)\n" +
+                    "copy_obj (Image, ResultImage, 1, -1)\n" +
+                    "copy_obj (Region, ResultRegion, 1, -1)\n" +
+                    "IsOK := true\n");
+                var document = new XDocument(
+                    new XElement("hdevelop", new XAttribute("file_version", "1.2"), new XAttribute("halcon_version", "18.11.0.1"),
+                        new XElement("procedure", new XAttribute("name", "DebugObserverProbe"),
+                            new XElement("interface",
+                                new XElement("io", new XElement("par", new XAttribute("name", "Image"), new XAttribute("base_type", "iconic"), new XAttribute("dimension", "0"))),
+                                new XElement("oo",
+                                    new XElement("par", new XAttribute("name", "ResultImage"), new XAttribute("base_type", "iconic"), new XAttribute("dimension", "0")),
+                                    new XElement("par", new XAttribute("name", "ResultRegion"), new XAttribute("base_type", "iconic"), new XAttribute("dimension", "0"))),
+                                new XElement("oc", new XElement("par", new XAttribute("name", "IsOK"), new XAttribute("base_type", "ctrl"), new XAttribute("dimension", "0")))),
+                            body)));
+                SaveHdvpTestDocument(document, procedurePath);
+                using (var adapter = new HalconAdapter())
+                {
+                    HObject image = null;
+                    try
+                    {
+                        HOperatorSet.GenImageConst(out image, "byte", 64, 48);
+                        HOperatorSet.WriteImage(image, "png", 0, imagePath);
+                    }
+                    finally { if (image != null) image.Dispose(); }
+                    var result = adapter.Run(new HalconRunConfig { ProcedurePath = procedurePath, ImagePath = imagePath, ImageInputName = "Image", OkOutputName = "IsOK" }, new VisionContext());
+                    if (result.Status != NodeRunStatus.Ok) throw new InvalidOperationException("HALCON 观察器过程运行失败：" + result.Message);
+                    var resultImage = result.Outputs["ResultImage"] as CameraFrameData;
+                    var resultRegion = result.Outputs["ResultRegion"] as VisionIconicSnapshot;
+                    if (resultImage == null || resultImage.Width != 64 || resultImage.Height != 48)
+                        throw new InvalidOperationException("HALCON 图像变量快照缺失或尺寸错误。");
+                    if (resultRegion == null || resultRegion.Preview == null || resultRegion.Preview.Width <= 0 || resultRegion.Preview.Height <= 0)
+                        throw new InvalidOperationException("HALCON 区域变量预览未生成：" + (resultRegion == null ? "无输出" : resultRegion.Summary));
+
+                    var portProbe = new TcpListener(IPAddress.Loopback, 0);
+                    portProbe.Start();
+                    var debugPort = ((IPEndPoint)portProbe.LocalEndpoint).Port;
+                    portProbe.Stop();
+                    using (var session = adapter.CreateDebugSession(new HalconDebugSessionOptions { Port = debugPort, Password = "VisionFlowSmoke" }))
+                    {
+                        var debugTask = session.ExecuteAsync(new HalconRunConfig { ProcedurePath = procedurePath, ImagePath = imagePath, ImageInputName = "Image", OkOutputName = "IsOK" }, new VisionContext());
+                        var timeout = Stopwatch.StartNew();
+                        while (!session.IsServerRunning && !debugTask.IsCompleted && timeout.ElapsedMilliseconds < 5000) Thread.Sleep(20);
+                        if (!session.IsServerRunning) throw new InvalidOperationException("HALCON 远程调试服务器未启动。");
+                        session.Stop();
+                        if (!debugTask.Wait(5000)) throw new InvalidOperationException("HALCON 远程调试等待连接时无法停止。");
+                        if (debugTask.Result.Status != NodeRunStatus.Skipped)
+                            throw new InvalidOperationException("HALCON 远程调试停止状态错误：" + debugTask.Result.Status);
+                    }
+                }
+                Console.WriteLine("PASS HALCON DEBUG OBSERVER: control, image, region preview, typed snapshots, and remote-debug stop.");
+                return 0;
+            }
+            finally { if (Directory.Exists(tempDirectory)) Directory.Delete(tempDirectory, true); }
         }
 
         private static int TestHalconReload(string[] args)

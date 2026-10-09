@@ -52,12 +52,22 @@ namespace VisionFlowStudio.App
             VisionMasterRunConfig config,
             out string error)
         {
-            return TryShowDebugWindow(
-                owner,
-                adapter,
+            Window window;
+            if (!TryCreateVisionMasterDebug(owner, adapter, config, out window, out error)) return false;
+            window.ShowDialog();
+            return true;
+        }
+
+        public static bool TryCreateVisionMasterDebug(
+            Window owner,
+            IVisionMasterAdapter adapter,
+            VisionMasterRunConfig config,
+            out Window window,
+            out string error)
+        {
+            return TryCreateDebugWindow(owner, adapter,
                 "VisionFlowStudio.VisionMaster.VisionMasterDebugWindow",
-                new object[] { adapter, config },
-                out error);
+                new object[] { adapter, config }, out window, out error);
         }
 
         public static bool TryShowVisionProDebug(
@@ -68,12 +78,24 @@ namespace VisionFlowStudio.App
             string imageInputName,
             out string error)
         {
-            return TryShowDebugWindow(
-                owner,
-                adapter,
+            Window window;
+            if (!TryCreateVisionProDebug(owner, adapter, toolBlockPath, imagePath, imageInputName, out window, out error)) return false;
+            window.ShowDialog();
+            return true;
+        }
+
+        public static bool TryCreateVisionProDebug(
+            Window owner,
+            IVisionProAdapter adapter,
+            string toolBlockPath,
+            string imagePath,
+            string imageInputName,
+            out Window window,
+            out string error)
+        {
+            return TryCreateDebugWindow(owner, adapter,
                 "VisionFlowStudio.VisionPro.VisionProDebugWindow",
-                new object[] { toolBlockPath, imagePath, imageInputName },
-                out error);
+                new object[] { toolBlockPath, imagePath, imageInputName }, out window, out error);
         }
 
         private static T LoadAdapter<T>(
@@ -114,6 +136,21 @@ namespace VisionFlowStudio.App
             object[] arguments,
             out string error)
         {
+            Window window;
+            if (!TryCreateDebugWindow(owner, adapter, typeName, arguments, out window, out error)) return false;
+            window.ShowDialog();
+            return true;
+        }
+
+        private static bool TryCreateDebugWindow(
+            Window owner,
+            object adapter,
+            string typeName,
+            object[] arguments,
+            out Window window,
+            out string error)
+        {
+            window = null;
             error = string.Empty;
             if (adapter == null)
             {
@@ -138,14 +175,13 @@ namespace VisionFlowStudio.App
                     return false;
                 }
 
-                var window = Activator.CreateInstance(type, arguments) as Window;
+                window = Activator.CreateInstance(type, arguments) as Window;
                 if (window == null)
                 {
                     error = "无法创建视觉平台调试窗口。";
                     return false;
                 }
                 window.Owner = owner;
-                window.ShowDialog();
                 return true;
             }
             catch (Exception ex)

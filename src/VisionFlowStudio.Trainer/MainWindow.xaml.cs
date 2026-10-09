@@ -25,7 +25,9 @@ namespace VisionFlowStudio.Trainer
 
         public MainWindow()
         {
+            TrainerLocalization.Initialize(Environment.GetCommandLineArgs());
             InitializeComponent();
+            TrainerLocalization.Apply(this);
             Loaded += MainWindow_Loaded;
             Closing += MainWindow_Closing;
         }
@@ -37,6 +39,7 @@ namespace VisionFlowStudio.Trainer
             var defaultModel = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "ultralytics-8.3.205", "yolo11n.pt");
             if (File.Exists(defaultModel)) BaseModelBox.Text = defaultModel;
             ApplyCommandLine(Environment.GetCommandLineArgs());
+            TrainerLocalization.Apply(this);
             AppendLog("训练中心已启动。训练工作将在独立Python进程中运行，不影响VisionFlow Studio主程序。", false);
         }
 
@@ -71,7 +74,7 @@ namespace VisionFlowStudio.Trainer
 
         private void BrowsePython_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new OpenFileDialog { Filter = "Python解释器 (python.exe)|python.exe|可执行文件 (*.exe)|*.exe", CheckFileExists = true };
+            var dialog = new OpenFileDialog { Filter = TrainerLocalization.T("Python解释器 (python.exe)|python.exe|可执行文件 (*.exe)|*.exe"), CheckFileExists = true };
             if (dialog.ShowDialog(this) == true) PythonPathBox.Text = dialog.FileName;
         }
 
@@ -79,14 +82,14 @@ namespace VisionFlowStudio.Trainer
         {
             if (SelectedTag(TaskBox, "detect") == "classify")
             {
-                using (var folder = new WinForms.FolderBrowserDialog { Description = "选择包含 train/val 类别子目录的分类数据集根目录", ShowNewFolderButton = false })
+                using (var folder = new WinForms.FolderBrowserDialog { Description = TrainerLocalization.T("选择包含 train/val 类别子目录的分类数据集根目录"), ShowNewFolderButton = false })
                 {
                     if (Directory.Exists(DatasetPathBox.Text)) folder.SelectedPath = DatasetPathBox.Text;
                     if (folder.ShowDialog() == WinForms.DialogResult.OK) { DatasetPathBox.Text = folder.SelectedPath; RunNameBox.Text = new DirectoryInfo(folder.SelectedPath).Name; }
                 }
                 return;
             }
-            var dialog = new OpenFileDialog { Filter = "YOLO数据集配置 (data.yaml;data.yml)|data.yaml;data.yml|YAML文件 (*.yaml;*.yml)|*.yaml;*.yml|所有文件 (*.*)|*.*", CheckFileExists = true };
+            var dialog = new OpenFileDialog { Filter = TrainerLocalization.T("YOLO数据集配置 (data.yaml;data.yml)|data.yaml;data.yml|YAML文件 (*.yaml;*.yml)|*.yaml;*.yml|所有文件 (*.*)|*.*"), CheckFileExists = true };
             if (dialog.ShowDialog(this) == true)
             {
                 DatasetPathBox.Text = dialog.FileName;
@@ -96,13 +99,13 @@ namespace VisionFlowStudio.Trainer
 
         private void BrowseBaseModel_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new OpenFileDialog { Filter = "YOLO训练模型 (*.pt)|*.pt|所有文件 (*.*)|*.*", CheckFileExists = true };
+            var dialog = new OpenFileDialog { Filter = TrainerLocalization.T("YOLO训练模型 (*.pt)|*.pt|所有文件 (*.*)|*.*"), CheckFileExists = true };
             if (dialog.ShowDialog(this) == true) BaseModelBox.Text = dialog.FileName;
         }
 
         private void BrowseOutput_Click(object sender, RoutedEventArgs e)
         {
-            using (var dialog = new WinForms.FolderBrowserDialog { Description = "选择训练结果和模型包输出目录", ShowNewFolderButton = true })
+            using (var dialog = new WinForms.FolderBrowserDialog { Description = TrainerLocalization.T("选择训练结果和模型包输出目录"), ShowNewFolderButton = true })
             {
                 if (Directory.Exists(OutputFolderBox.Text)) dialog.SelectedPath = OutputFolderBox.Text;
                 if (dialog.ShowDialog() == WinForms.DialogResult.OK) OutputFolderBox.Text = dialog.SelectedPath;
@@ -122,7 +125,7 @@ namespace VisionFlowStudio.Trainer
             _lastModelPath = string.Empty;
             _lastPackagePath = string.Empty;
             ReturnButton.IsEnabled = false;
-            ResultText.Text = "训练进行中，请关注右侧日志。";
+            ResultText.Text = TrainerLocalization.T("训练进行中，请关注右侧日志。");
             var arguments = new StringBuilder();
             AddArgument(arguments, "--task", SelectedTag(TaskBox, "detect"));
             AddArgument(arguments, "--data", DatasetPathBox.Text.Trim());
@@ -170,7 +173,7 @@ namespace VisionFlowStudio.Trainer
         {
             if (DatasetLabel == null || BaseModelBox == null) return;
             var task = SelectedTag(TaskBox, "detect");
-            DatasetLabel.Text = task == "classify" ? "分类数据集根目录（train/val/类别）" : "数据集配置 data.yaml";
+            DatasetLabel.Text = TrainerLocalization.T(task == "classify" ? "分类数据集根目录（train/val/类别）" : "数据集配置 data.yaml");
             var current = (BaseModelBox.Text ?? string.Empty).Trim();
             if (string.IsNullOrWhiteSpace(current) || Path.GetFileName(current).StartsWith("yolo11", StringComparison.OrdinalIgnoreCase))
             {
@@ -193,7 +196,7 @@ namespace VisionFlowStudio.Trainer
 
         private bool ShowValidation(string message)
         {
-            MessageBox.Show(this, message, "训练参数", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, TrainerLocalization.TDynamic(message), TrainerLocalization.T("训练参数"), MessageBoxButton.OK, MessageBoxImage.Information);
             return false;
         }
 
@@ -208,7 +211,7 @@ namespace VisionFlowStudio.Trainer
             _operation = operation;
             _cancelRequested = false;
             TrainingProgress.Value = 0;
-            StatusText.Text = operation == "check" ? "正在检查环境" : "正在启动训练";
+            StatusText.Text = TrainerLocalization.T(operation == "check" ? "正在检查环境" : "正在启动训练");
             SetRunningState(true);
             AppendLog("启动：" + python + " " + Path.GetFileName(workerPath) + " " + arguments, false);
             var start = new ProcessStartInfo
@@ -269,15 +272,16 @@ namespace VisionFlowStudio.Trainer
             if (evt.Progress >= 0) TrainingProgress.Value = Math.Max(0, Math.Min(100, evt.Progress));
             if (string.Equals(evt.Type, "environment", StringComparison.OrdinalIgnoreCase))
             {
-                EnvironmentBadge.Text = evt.Message;
+                EnvironmentBadge.Text = TrainerLocalization.TDynamic(evt.Message);
                 EnvironmentBadge.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(5, 150, 105));
             }
-            else if (string.Equals(evt.Type, "phase", StringComparison.OrdinalIgnoreCase) || string.Equals(evt.Type, "progress", StringComparison.OrdinalIgnoreCase)) StatusText.Text = evt.Message;
+            else if (string.Equals(evt.Type, "phase", StringComparison.OrdinalIgnoreCase) || string.Equals(evt.Type, "progress", StringComparison.OrdinalIgnoreCase)) StatusText.Text = TrainerLocalization.TDynamic(evt.Message);
             else if (string.Equals(evt.Type, "completed", StringComparison.OrdinalIgnoreCase))
             {
                 _lastModelPath = evt.ModelPath ?? string.Empty;
                 _lastPackagePath = evt.PackagePath ?? string.Empty;
-                ResultText.Text = "ONNX模型：" + _lastModelPath + Environment.NewLine + "模型包：" + _lastPackagePath;
+                ResultText.Text = TrainerLocalization.T("ONNX模型：") + _lastModelPath + Environment.NewLine
+                    + TrainerLocalization.T("模型包：") + _lastPackagePath;
                 ReturnButton.IsEnabled = File.Exists(_lastModelPath);
                 WriteResultFile();
             }
@@ -312,18 +316,18 @@ namespace VisionFlowStudio.Trainer
             SetRunningState(false);
             if (_cancelRequested)
             {
-                StatusText.Text = "训练已停止";
+                StatusText.Text = TrainerLocalization.T("训练已停止");
                 AppendLog("训练已由用户停止。", true);
                 return;
             }
             if (exitCode == 0)
             {
                 TrainingProgress.Value = 100;
-                StatusText.Text = operation == "check" ? "环境检查通过" : "训练和导出已完成";
+                StatusText.Text = TrainerLocalization.T(operation == "check" ? "环境检查通过" : "训练和导出已完成");
             }
             else
             {
-                StatusText.Text = operation == "check" ? "环境检查失败" : "训练失败";
+                StatusText.Text = TrainerLocalization.T(operation == "check" ? "环境检查失败" : "训练失败");
                 AppendLog("工作进程退出，错误码：" + exitCode.ToString(CultureInfo.InvariantCulture), true);
             }
         }
@@ -378,7 +382,7 @@ namespace VisionFlowStudio.Trainer
         private void MainWindow_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
             if (!IsRunning()) return;
-            if (MessageBox.Show(this, "训练仍在运行，关闭会停止本次训练。确定关闭吗？", "停止训练", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { e.Cancel = true; return; }
+            if (MessageBox.Show(this, TrainerLocalization.T("训练仍在运行，关闭会停止本次训练。确定关闭吗？"), TrainerLocalization.T("停止训练"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { e.Cancel = true; return; }
             _cancelRequested = true;
             try { _worker.Kill(); } catch { }
         }
@@ -386,6 +390,7 @@ namespace VisionFlowStudio.Trainer
         private void AppendLog(string message, bool error)
         {
             if (string.IsNullOrWhiteSpace(message)) return;
+            message = TrainerLocalization.TDynamic(message);
             LogBox.AppendText(string.Format("[{0:HH:mm:ss}] {1}{2}{3}", DateTime.Now, error ? "[ERROR] " : string.Empty, message, Environment.NewLine));
             LogBox.ScrollToEnd();
         }

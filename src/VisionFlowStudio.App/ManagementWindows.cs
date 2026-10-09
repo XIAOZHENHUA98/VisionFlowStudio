@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -116,15 +117,16 @@ namespace VisionFlowStudio.App
         public ProjectModeManagerWindow(MainViewModel vm)
         {
             _vm = vm ?? throw new ArgumentNullException("vm");
+            DataContext = _vm;
             _vm.ReloadProjectModes();
             Title = "工程模式映射";
-            Width = 900; Height = 560; MinWidth = 720; MinHeight = 420;
+            Width = 920; Height = 700; MinWidth = 760; MinHeight = 560;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
             var root = new DockPanel { Margin = new Thickness(12) };
             var note = new TextBlock
             {
-                Text = "SetMode 的 RecipeMode 映射到完整 .vfsproj。每个工程必须位于 VisionPrograms 下的独立文件夹；映射文件不保存密码。",
+                Text = "外部模式值映射到完整 .vfsproj。TCP/IP 使用 SetMode / RecipeMode；S7、三菱、Modbus、欧姆龙、AB 等协议统一读取指定地址的模式值。映射文件不保存密码。",
                 TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, Margin = new Thickness(3, 0, 3, 10)
             };
             DockPanel.SetDock(note, Dock.Top); root.Children.Add(note);
@@ -142,6 +144,48 @@ namespace VisionFlowStudio.App
                 button.Margin = new Thickness(0, 0, 8, 0); button.Padding = new Thickness(12, 5, 12, 5); buttons.Children.Add(button);
             }
             DockPanel.SetDock(buttons, Dock.Top); root.Children.Add(buttons);
+
+            var triggerGroup = new GroupBox { Header = "全局工程切换触发器", Margin = new Thickness(0, 0, 0, 10), Padding = new Thickness(10, 7, 10, 8) };
+            var triggerGrid = new Grid();
+            triggerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(125) });
+            triggerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
+            triggerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(125) });
+            triggerGrid.ColumnDefinitions.Add(new ColumnDefinition());
+            for (var row = 0; row < 4; row++) triggerGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var enabled = new CheckBox { Content = "启用独立监听", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3) };
+            enabled.SetBinding(ToggleButton.IsCheckedProperty, new System.Windows.Data.Binding("ProjectModeTriggerEnabled") { Mode = System.Windows.Data.BindingMode.TwoWay });
+            Grid.SetColumnSpan(enabled, 2); triggerGrid.Children.Add(enabled);
+            var status = new TextBlock { Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 3, 3, 3) };
+            status.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("ProjectModeTriggerStatusDisplay"));
+            Grid.SetColumn(status, 2); Grid.SetColumnSpan(status, 2); triggerGrid.Children.Add(status);
+
+            AddTriggerLabel(triggerGrid, 1, 0, "通信通道");
+            var channel = new ComboBox { ItemsSource = _vm.AvailableCommunicationChannels, IsEditable = true, Margin = new Thickness(3) };
+            channel.SetBinding(ComboBox.TextProperty, new System.Windows.Data.Binding("ProjectModeTriggerChannel") { Mode = System.Windows.Data.BindingMode.TwoWay, UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged });
+            Grid.SetRow(channel, 1); Grid.SetColumn(channel, 1); triggerGrid.Children.Add(channel);
+            AddTriggerLabel(triggerGrid, 1, 2, "读取地址");
+            var address = new TextBox { Margin = new Thickness(3), ToolTip = "例如 Siemens S7：DB7.0；TCP/IP 使用 SetMode 时忽略此项。" };
+            address.SetBinding(TextBox.TextProperty, new System.Windows.Data.Binding("ProjectModeTriggerAddress") { Mode = System.Windows.Data.BindingMode.TwoWay, UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged });
+            Grid.SetRow(address, 1); Grid.SetColumn(address, 3); triggerGrid.Children.Add(address);
+
+            AddTriggerLabel(triggerGrid, 2, 0, "数据类型");
+            var dataType = new ComboBox { ItemsSource = _vm.AvailableTriggerDataTypes, Margin = new Thickness(3) };
+            dataType.SetBinding(Selector.SelectedItemProperty, new System.Windows.Data.Binding("ProjectModeTriggerDataType") { Mode = System.Windows.Data.BindingMode.TwoWay });
+            Grid.SetRow(dataType, 2); Grid.SetColumn(dataType, 1); triggerGrid.Children.Add(dataType);
+            AddTriggerLabel(triggerGrid, 2, 2, "轮询周期 (ms)");
+            var interval = new TextBox { Margin = new Thickness(3) };
+            interval.SetBinding(TextBox.TextProperty, new System.Windows.Data.Binding("ProjectModeTriggerPollIntervalMs") { Mode = System.Windows.Data.BindingMode.TwoWay, UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.LostFocus });
+            Grid.SetRow(interval, 2); Grid.SetColumn(interval, 3); triggerGrid.Children.Add(interval);
+
+            var triggerHelp = new TextBlock
+            {
+                Text = "地址型协议会把读取值直接作为工程模式 ID：例如 Siemens S7 通道读取 DB7.0 (Int16)，PLC 写入 1 即切换到模式 1。TCP/IP 仍发送 JSON：{\"CmdId\":1,\"Command\":\"SetMode\",\"RecipeMode\":1}。切换前会检查流程状态、未保存修改、密码和目标工程文件。",
+                Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(3, 5, 3, 0)
+            };
+            Grid.SetRow(triggerHelp, 3); Grid.SetColumnSpan(triggerHelp, 4); triggerGrid.Children.Add(triggerHelp);
+            triggerGroup.Content = triggerGrid;
+            DockPanel.SetDock(triggerGroup, Dock.Top); root.Children.Add(triggerGroup);
 
             _status = new TextBlock { Margin = new Thickness(3, 8, 3, 0), Foreground = Brushes.DimGray, Text = _vm.ProjectModeCatalogPath };
             DockPanel.SetDock(_status, Dock.Bottom); root.Children.Add(_status);
@@ -164,7 +208,16 @@ namespace VisionFlowStudio.App
             browse.Click += BrowseProject;
             remove.Click += delegate { var item = _grid.SelectedItem as ProjectModeDefinition; if (item != null) _vm.RemoveProjectMode(item); };
             reload.Click += delegate { TryAction(_vm.ReloadProjectModes, "已重新加载映射文件。"); };
-            save.Click += delegate { CommitGrid(); TryAction(_vm.SaveProjectModes, "工程模式映射已保存。"); };
+            save.Click += delegate
+            {
+                CommitGrid();
+                UpdateBindingSource(enabled, ToggleButton.IsCheckedProperty);
+                UpdateBindingSource(channel, ComboBox.TextProperty);
+                UpdateBindingSource(address, TextBox.TextProperty);
+                UpdateBindingSource(dataType, Selector.SelectedItemProperty);
+                UpdateBindingSource(interval, TextBox.TextProperty);
+                TryAction(_vm.SaveProjectModes, "工程模式映射已保存。");
+            };
             close.Click += delegate { Close(); };
             Content = root;
         }
@@ -189,6 +242,18 @@ namespace VisionFlowStudio.App
         {
             _grid.CommitEdit(DataGridEditingUnit.Cell, true);
             _grid.CommitEdit(DataGridEditingUnit.Row, true);
+        }
+
+        private static void UpdateBindingSource(DependencyObject target, DependencyProperty property)
+        {
+            var expression = System.Windows.Data.BindingOperations.GetBindingExpression(target, property);
+            if (expression != null) expression.UpdateSource();
+        }
+
+        private static void AddTriggerLabel(Grid grid, int row, int column, string text)
+        {
+            var label = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3) };
+            Grid.SetRow(label, row); Grid.SetColumn(label, column); grid.Children.Add(label);
         }
 
         private void Select(ProjectModeDefinition item)
@@ -345,7 +410,7 @@ namespace VisionFlowStudio.App
         private readonly ComboBox _pixelFormat;
         private readonly ComboBox _userSet;
         private readonly CheckBox _frameRateEnabled;
-        private readonly Image _preview;
+        private readonly VisionImageViewer _preview;
         private readonly Button _liveButton;
         private CancellationTokenSource _liveCancellation;
 
@@ -370,7 +435,7 @@ namespace VisionFlowStudio.App
             left.RowDefinitions.Add(new RowDefinition { Height = new GridLength(8) });
             left.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             Grid.SetRow(_grid, 0); left.Children.Add(_grid);
-            _preview = new Image { Stretch = Stretch.Uniform, SnapsToDevicePixels = true };
+            _preview = new VisionImageViewer();
             var previewPanel = new Border { Background = Brushes.Black, BorderBrush = Brushes.LightSteelBlue, BorderThickness = new Thickness(1), Child = _preview };
             Grid.SetRow(previewPanel, 2); left.Children.Add(previewPanel);
             Grid.SetColumn(left, 0); content.Children.Add(left);
@@ -403,7 +468,19 @@ namespace VisionFlowStudio.App
             catch (Exception ex) { ShowError(ex); }
         }
         private void Connect() { try { if (Selected == null || string.IsNullOrWhiteSpace(Selected.DeviceId)) return; var provider = _vm.ConnectCamera(Selected.Vendor, Selected.DeviceId); SetEditor(provider.GetSettings()); var actual = provider.ConnectedDevice; _status.Text = string.Format("{0} 已连接：{1} [{2}]{3}", actual.Vendor, actual.DisplayName, string.IsNullOrWhiteSpace(actual.SerialNumber) ? actual.DeviceId : actual.SerialNumber, string.IsNullOrWhiteSpace(actual.IpAddress) ? string.Empty : " @ " + actual.IpAddress); } catch (Exception ex) { ShowError(ex); } }
-        private void Grab() { try { if (Selected == null) return; var provider = _vm.ConnectCamera(Selected.Vendor, Selected.DeviceId); provider.ApplySettings(ReadEditor()); var frame = provider.Acquire(3000); DisplayFrame(frame, Selected); var actual = provider.ConnectedDevice; _status.Text = string.Format("采集成功：{0} [{1}]，{2}×{3}", actual.DisplayName, string.IsNullOrWhiteSpace(actual.SerialNumber) ? actual.DeviceId : actual.SerialNumber, frame.Width, frame.Height); } catch (Exception ex) { ShowError(ex); } }
+        private void Grab()
+        {
+            ICameraProvider provider = null;
+            try
+            {
+                if (Selected == null) return;
+                provider = _vm.ConnectCamera(Selected.Vendor, Selected.DeviceId); provider.ApplySettings(ReadEditor());
+                var frame = provider.Acquire(3000); DisplayFrame(frame, Selected); var actual = provider.ConnectedDevice;
+                _status.Text = string.Format("采集成功：{0} [{1}]，{2}×{3}", actual.DisplayName, string.IsNullOrWhiteSpace(actual.SerialNumber) ? actual.DeviceId : actual.SerialNumber, frame.Width, frame.Height);
+            }
+            catch (Exception ex) { ShowError(ex); }
+            finally { StopIdleAcquisition(provider); }
+        }
         private void Disconnect() { try { StopLive(); if (Selected != null) _vm.CameraRegistry.Disconnect(Selected.Vendor, Selected.DeviceId); _status.Text = "相机已断开。"; } catch (Exception ex) { ShowError(ex); } }
         private void ShowError(Exception ex) { _status.Text = ex.Message; MessageBox.Show(this, ex.Message, "相机操作失败", MessageBoxButton.OK, MessageBoxImage.Error); }
         private void ToggleLive()
@@ -429,24 +506,28 @@ namespace VisionFlowStudio.App
         }
         private async void RunLiveLoopAsync(ICameraProvider provider, CameraDeviceInfo device, CancellationToken token)
         {
-            while (!token.IsCancellationRequested)
+            try
             {
-                try
+                while (!token.IsCancellationRequested)
                 {
-                    var frame = await Task.Run(() => provider.Acquire(3000), token);
-                    if (token.IsCancellationRequested) break;
-                    DisplayFrame(frame, device);
-                    _status.Text = string.Format("{0} 实时：{1}×{2}  {3:HH:mm:ss.fff}", device.DisplayName, frame.Width, frame.Height, frame.Timestamp);
-                    await Task.Delay(10, token);
-                }
-                catch (OperationCanceledException) { break; }
-                catch (Exception ex)
-                {
-                    StopLive();
-                    ShowError(ex);
-                    break;
+                    try
+                    {
+                        var frame = await Task.Run(() => provider.Acquire(3000), token);
+                        if (token.IsCancellationRequested) break;
+                        DisplayFrame(frame, device);
+                        _status.Text = string.Format("{0} 实时：{1}×{2}  {3:HH:mm:ss.fff}", device.DisplayName, frame.Width, frame.Height, frame.Timestamp);
+                        await Task.Delay(10, token);
+                    }
+                    catch (OperationCanceledException) { break; }
+                    catch (Exception ex)
+                    {
+                        StopLive();
+                        ShowError(ex);
+                        break;
+                    }
                 }
             }
+            finally { StopIdleAcquisition(provider); }
         }
         private void StopLive()
         {
@@ -493,6 +574,11 @@ namespace VisionFlowStudio.App
         private static CameraSettings ToCameraSettings(CameraDefinition value)
         {
             return new CameraSettings { ExposureUs = value.ExposureUs, Gain = value.Gain, TriggerMode = value.TriggerMode, TriggerSource = value.TriggerSource, PixelFormat = value.PixelFormat, FrameRateEnabled = value.FrameRateEnabled, FrameRate = value.FrameRate, UserSet = value.UserSet };
+        }
+        private static void StopIdleAcquisition(ICameraProvider provider)
+        {
+            var control = provider as ICameraAcquisitionControl;
+            if (control != null) control.StopAcquisition();
         }
         private static TextBox AddEditor(Panel panel, string label, string value) { panel.Children.Add(new TextBlock { Text = label, Foreground = System.Windows.Media.Brushes.SlateGray, Margin = new Thickness(0, 4, 0, 2) }); var box = new TextBox { Text = value }; panel.Children.Add(box); return box; }
         private static ComboBox AddCombo(Panel panel, string label, object source, string value) { panel.Children.Add(new TextBlock { Text = label, Foreground = System.Windows.Media.Brushes.SlateGray, Margin = new Thickness(0, 4, 0, 2) }); var box = new ComboBox { ItemsSource = source as System.Collections.IEnumerable, IsEditable = true, SelectedItem = value }; panel.Children.Add(box); return box; }

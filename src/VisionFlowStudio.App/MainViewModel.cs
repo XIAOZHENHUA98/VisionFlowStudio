@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -35,6 +36,7 @@ namespace VisionFlowStudio.App
         private readonly CommunicationRegistry _communications;
         private readonly CSharpScriptEngine _scriptEngine = new CSharpScriptEngine();
         private readonly Dictionary<string, ImageFolderSequenceReader> _yoloFolderSequences = new Dictionary<string, ImageFolderSequenceReader>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, ImageFolderSequenceReader> _visualFolderSequences = new Dictionary<string, ImageFolderSequenceReader>(StringComparer.OrdinalIgnoreCase);
         private FlowNodeViewModel _selectedNode;
         private CommunicationWriteItemViewModel _selectedCommunicationWrite;
         private CommunicationFieldExtractionViewModel _selectedTriggerField;
@@ -58,6 +60,7 @@ namespace VisionFlowStudio.App
         private double _cpuUsagePercent;
         private double _memoryUsagePercent;
         private DateTime _nextSystemResourceSampleUtc;
+        private DateTime _nextDeviceHealthRefreshUtc;
         private string _solutionPath;
         private string _solutionPassword = string.Empty;
         private string _selectedProcedure = "流程1";
@@ -71,6 +74,11 @@ namespace VisionFlowStudio.App
         private string _halconImageInputName = "Image";
         private string _halconOkOutputName = "IsOK";
         private string _selectedImageSourceKey = "CameraImagePath";
+        private string _visualImageInputMode = "SingleFile";
+        private string _visualImageFolder = string.Empty;
+        private bool _visualIncludeSubfolders;
+        private bool _visualLoopFolder = true;
+        private string _visualFolderSort = "NameAscending";
         private string _communicationChannel = "PLC_01";
         private string _communicationAddress = "DB1.0";
         private string _communicationSourceKey = string.Empty;
@@ -97,7 +105,14 @@ namespace VisionFlowStudio.App
         private bool _isBusy;
         private BitmapSource _previewImage;
         private readonly DispatcherTimer _clockTimer;
+        private readonly DeviceHealthService _deviceHealth;
+        private readonly object _deviceReconnectSync = new object();
+        private readonly Dictionary<string, DeviceReconnectState> _deviceReconnectStates = new Dictionary<string, DeviceReconnectState>(StringComparer.OrdinalIgnoreCase);
+        private readonly CancellationTokenSource _deviceReconnectCancellation = new CancellationTokenSource();
+        private long _deviceReconnectGeneration;
+        private bool _automaticReconnectEnabled;
         private readonly SystemResourceMonitor _systemResourceMonitor = new SystemResourceMonitor();
+        private bool _uiServicesStopped;
         private readonly object _runtimeDataSync = new object();
         private readonly object _communicationStatusSync = new object();
         private Dictionary<string, object> _runtimeSnapshot = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
@@ -108,6 +123,19 @@ namespace VisionFlowStudio.App
         private Func<string> _projectSwitchPasswordProvider = delegate { return string.Empty; };
         private string _projectModeCatalogPath;
         private long? _activeProjectModeId;
+        private bool _projectModeTriggerEnabled;
+        private string _projectModeTriggerChannel = string.Empty;
+        private string _projectModeTriggerAddress = "DB7.0";
+        private string _projectModeTriggerDataType = "Int16";
+        private int _projectModeTriggerPollIntervalMs = 200;
+        private string _projectModeTriggerStatus = "工程切换监听未启用";
+        private bool _projectSwitchingConfigured;
+        private readonly object _projectModeTriggerSync = new object();
+        private CancellationTokenSource _projectModeTriggerCancellation;
+        private Task _projectModeTriggerTask;
+        private int _projectModeTriggerApplyPending;
+        private long? _projectModeTriggerFailedMode;
+        private DateTime _projectModeTriggerRetryUtc;
         private bool _communicationStatusBusy;
         private string _communicationStatusProjectName = "VisionFlowStudio";
         private long? _communicationStatusModeId;
@@ -143,6 +171,7 @@ namespace VisionFlowStudio.App
             CommunicationTriggerFields = new ObservableCollection<CommunicationFieldExtractionViewModel>();
             ImageDocuments = new ObservableCollection<ImageViewDocumentViewModel>();
             ProjectTree = new ObservableCollection<ProjectTreeNodeViewModel>();
+            _deviceHealth = new DeviceHealthService();
             _projectModeCatalogPath = ProjectModeCatalog.GetDefaultPath(AppDomain.CurrentDomain.BaseDirectory);
             ProjectModes = new ObservableCollection<ProjectModeDefinition>();
             ReloadProjectModes();
@@ -179,6 +208,7 @@ namespace VisionFlowStudio.App
             CurrentTimeText = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
             UpdateSystemResourceUsage();
             _nextSystemResourceSampleUtc = DateTime.UtcNow.AddSeconds(1);
+            _nextDeviceHealthRefreshUtc = DateTime.UtcNow;
             _clockTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(250) };
             _clockTimer.Tick += delegate
             {
@@ -188,6 +218,11 @@ namespace VisionFlowStudio.App
                 {
                     _nextSystemResourceSampleUtc = DateTime.UtcNow.AddSeconds(1);
                     UpdateSystemResourceUsage();
+                }
+                if (DateTime.UtcNow >= _nextDeviceHealthRefreshUtc)
+                {
+                    _nextDeviceHealthRefreshUtc = DateTime.UtcNow.AddSeconds(1);
+                    RefreshDeviceHealthStatus();
                 }
             };
             _clockTimer.Start();
@@ -204,6 +239,7 @@ namespace VisionFlowStudio.App
             NormalizeProjectStructure();
             RefreshImageDocuments();
             CaptureCurrentStationFlow();
+            RefreshDeviceHealthStatus();
             RefreshProjectTree();
             RefreshPlatformStatus();
             AddLog("INFO", "工程已启动。VisionMaster 是流程节点之一，可编辑并组合通用节点。");
@@ -222,9 +258,25 @@ namespace VisionFlowStudio.App
         public ObservableCollection<CommunicationFieldExtractionViewModel> CommunicationTriggerFields { get; private set; }
         public ObservableCollection<ImageViewDocumentViewModel> ImageDocuments { get; private set; }
         public ObservableCollection<ProjectTreeNodeViewModel> ProjectTree { get; private set; }
+        public DeviceHealthService DeviceHealth { get { return _deviceHealth; } }
         public ObservableCollection<ProjectModeDefinition> ProjectModes { get; private set; }
         public string ProjectModeCatalogPath { get { return _projectModeCatalogPath; } }
         public long? ActiveProjectModeId { get { return _activeProjectModeId; } private set { if (_activeProjectModeId != value) { _activeProjectModeId = value; OnPropertyChanged(); RefreshCommunicationStatusSnapshot(); } } }
+        public bool ProjectModeTriggerEnabled { get { return _projectModeTriggerEnabled; } set { Set(ref _projectModeTriggerEnabled, value); } }
+        public string ProjectModeTriggerChannel { get { return _projectModeTriggerChannel; } set { if (Set(ref _projectModeTriggerChannel, value ?? string.Empty)) OnPropertyChanged("ProjectModeTriggerUsesTcp"); } }
+        public string ProjectModeTriggerAddress { get { return _projectModeTriggerAddress; } set { Set(ref _projectModeTriggerAddress, value ?? string.Empty); } }
+        public string ProjectModeTriggerDataType { get { return _projectModeTriggerDataType; } set { Set(ref _projectModeTriggerDataType, value ?? "Int16"); } }
+        public int ProjectModeTriggerPollIntervalMs { get { return _projectModeTriggerPollIntervalMs; } set { Set(ref _projectModeTriggerPollIntervalMs, Math.Max(20, value)); } }
+        public string ProjectModeTriggerStatus { get { return _projectModeTriggerStatus; } private set { if (Set(ref _projectModeTriggerStatus, value ?? string.Empty)) OnPropertyChanged("ProjectModeTriggerStatusDisplay"); } }
+        public string ProjectModeTriggerStatusDisplay { get { return LocalizationService.TDynamic(ProjectModeTriggerStatus); } }
+        public bool ProjectModeTriggerUsesTcp
+        {
+            get
+            {
+                var channel = Communications == null ? null : Communications.FirstOrDefault(x => string.Equals(x.Name, ProjectModeTriggerChannel, StringComparison.OrdinalIgnoreCase));
+                return channel != null && CommunicationRegistry.IsTcpProtocol(channel.Protocol);
+            }
+        }
         public string ActiveVisionProgramDirectory
         {
             get
@@ -243,6 +295,7 @@ namespace VisionFlowStudio.App
         public CameraRegistry CameraRegistry { get { return _cameras; } }
         internal IVisionMasterAdapter VisionMasterAdapter { get { return _visionMaster; } }
         internal IVisionProAdapter VisionProAdapter { get { return _visionPro; } }
+        internal IHalconAdapter HalconAdapter { get { return _halcon; } }
         public ScriptNodeConfig GetScriptConfig(FlowNodeViewModel node)
         {
             if (node == null) throw new ArgumentNullException("node");
@@ -278,7 +331,24 @@ namespace VisionFlowStudio.App
             // vision node will load the Solution again when it runs.
             _visionMaster.CloseSolution();
             RefreshPlatformStatus();
-            return _cameras.Connect(vendor, deviceId);
+            foreach (var camera in Cameras.Where(x => string.Equals(x.Vendor, vendor, StringComparison.OrdinalIgnoreCase) && string.Equals(x.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase)))
+                _deviceHealth.Report(CameraHealthDescriptor(camera), new DeviceHealthProbeResult(DeviceHealthState.Connecting, "正在连接相机"));
+            try
+            {
+                var provider = _cameras.Connect(vendor, deviceId);
+                RefreshDeviceHealthStatus();
+                return provider;
+            }
+            catch
+            {
+                RefreshDeviceHealthStatus();
+                throw;
+            }
+        }
+        private static void StopIdleCameraAcquisition(ICameraProvider provider)
+        {
+            var control = provider as ICameraAcquisitionControl;
+            if (control != null) control.StopAcquisition();
         }
         public void RefreshStationCameraChoices()
         {
@@ -291,6 +361,22 @@ namespace VisionFlowStudio.App
         {
             if (camera == null || SelectedNode == null || SelectedNode.NodeType != "CameraGrabNode" || !string.Equals(camera.StationName, StationName, StringComparison.OrdinalIgnoreCase)) return;
             SyncCameraNodeParameters(SelectedNode, camera);
+        }
+        public bool SyncCameraDraftFromSelection(FlowNodeViewModel draftNode, string parameterKey, string value)
+        {
+            if (draftNode == null || !string.Equals(draftNode.NodeType, "CameraGrabNode", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(parameterKey, "CameraName", StringComparison.OrdinalIgnoreCase)) return false;
+            return TrySyncCameraNodeParameters(draftNode, value);
+        }
+        private bool TrySyncCameraNodeParameters(FlowNodeViewModel node, string cameraName)
+        {
+            if (node == null || string.IsNullOrWhiteSpace(cameraName)) return false;
+            var camera = Cameras.FirstOrDefault(x => x != null && x.Enabled &&
+                string.Equals(x.StationName, StationName, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(x.Name, cameraName.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (camera == null) return false;
+            SyncCameraNodeParameters(node, camera);
+            return true;
         }
         private CameraDefinition ResolveCameraDefinition(FlowNodeViewModel node, string stationName)
         {
@@ -436,6 +522,11 @@ namespace VisionFlowStudio.App
         public string HalconImageInputName { get { return _halconImageInputName; } set { if (Set(ref _halconImageInputName, value)) SetSelectedParameterFor("HalconProcedureNode", "ImageInputName", value); } }
         public string HalconOkOutputName { get { return _halconOkOutputName; } set { if (Set(ref _halconOkOutputName, value)) SetSelectedParameterFor("HalconProcedureNode", "OkOutputName", value); } }
         public string SelectedImageSourceKey { get { return _selectedImageSourceKey; } set { if (Set(ref _selectedImageSourceKey, value)) SetSelectedVisualParameter("ImageSourceKey", value); } }
+        public string VisualImageInputMode { get { return _visualImageInputMode; } set { if (Set(ref _visualImageInputMode, value ?? "SingleFile")) SetSelectedVisualParameter("ImageInputMode", value ?? "SingleFile"); } }
+        public string VisualImageFolder { get { return _visualImageFolder; } set { if (Set(ref _visualImageFolder, value ?? string.Empty)) SetSelectedVisualParameter("ImageFolder", value ?? string.Empty); } }
+        public bool VisualIncludeSubfolders { get { return _visualIncludeSubfolders; } set { if (Set(ref _visualIncludeSubfolders, value)) SetSelectedVisualParameter("IncludeSubfolders", value.ToString()); } }
+        public bool VisualLoopFolder { get { return _visualLoopFolder; } set { if (Set(ref _visualLoopFolder, value)) SetSelectedVisualParameter("LoopFolder", value.ToString()); } }
+        public string VisualFolderSort { get { return _visualFolderSort; } set { if (Set(ref _visualFolderSort, value ?? "NameAscending")) SetSelectedVisualParameter("FolderSort", value ?? "NameAscending"); } }
         public string CommunicationChannel { get { return _communicationChannel; } set { if (Set(ref _communicationChannel, value)) SetSelectedParameterFor("CommunicationWriteNode", "Channel", value); } }
         public string CommunicationAddress { get { return _communicationAddress; } set { if (Set(ref _communicationAddress, value)) SetSelectedParameterFor("CommunicationWriteNode", "Address", value); } }
         public string CommunicationSourceKey { get { return _communicationSourceKey; } set { if (Set(ref _communicationSourceKey, value)) SetSelectedParameterFor("CommunicationWriteNode", "SourceKey", value); } }
@@ -471,10 +562,67 @@ namespace VisionFlowStudio.App
         public bool CanPasteNode { get { return !IsBusy && _nodeClipboard != null; } }
         public bool CanPasteProjectStructure { get { return _stationClipboard != null || _flowClipboard != null; } }
         public string ProjectStructureClipboardKind { get { return _projectStructureClipboardKind; } }
-        public string TriggerAddressLabel { get { return IsTcpTriggerChannel ? "读取地址（TCP不使用）" : "读取地址"; } }
-        public string TriggerDataTypeLabel { get { return IsTcpTriggerChannel ? "数据类型（TCP固定文本）" : "数据类型"; } }
-        public string TriggerExpectedValueLabel { get { return IsTcpTriggerChannel ? "指定字符串" : "目标值"; } }
-        public string TriggerHelpText { get { return IsTcpTriggerChannel ? "每个流程可配置独立的匹配字段和值；启动后，共享 TCP 通道会在当前型号的所有已启用流程中路由。TextEquals：字段完全相等；TextContains：字段包含指定值。" : "RisingEdge：0→非0；ValueEquals：进入目标值时触发；AnyChange：数值变化时触发。"; } }
+        public string TriggerAddressLabel { get { return LocalizationService.T(IsTcpTriggerChannel ? "读取地址（TCP不使用）" : "读取地址"); } }
+        public string TriggerDataTypeLabel { get { return LocalizationService.T(IsTcpTriggerChannel ? "数据类型（TCP固定文本）" : "数据类型"); } }
+        public string TriggerExpectedValueLabel { get { return LocalizationService.T(IsTcpTriggerChannel ? "指定字符串" : "目标值"); } }
+        public string TriggerHelpText
+        {
+            get
+            {
+                return LocalizationService.T(IsTcpTriggerChannel
+                    ? "每个流程可配置独立的匹配字段和值；启动后，共享 TCP 通道会在当前型号的所有已启用流程中路由。TextEquals：字段完全相等；TextContains：字段包含指定值。"
+                    : "RisingEdge：0→非0；ValueEquals：进入目标值时触发；AnyChange：数值变化时触发。");
+            }
+        }
+
+        /// <summary>
+        /// Rehydrates the strongly typed editor bindings for a node even when it is already
+        /// selected. This is used when a parameter draft has just been applied before opening
+        /// one of the detached advanced editors.
+        /// </summary>
+        public void PrepareNodeEditor(FlowNodeViewModel node)
+        {
+            if (node == null) return;
+            EnsureNodeEditorDefaults(node);
+            if (string.Equals(node.NodeType, "CameraGrabNode", StringComparison.OrdinalIgnoreCase))
+                TrySyncCameraNodeParameters(node, node.Get("CameraName", string.Empty));
+            if (string.Equals(node.NodeType, "CommunicationWriteNode", StringComparison.OrdinalIgnoreCase))
+                EnsureCommunicationNodeDefaults(node);
+            if (!ReferenceEquals(SelectedNode, node)) SelectedNode = node;
+            else
+            {
+                ApplyNodeToPlatformEditors(node);
+                RaiseCommands();
+            }
+            RefreshRouteChoices();
+        }
+
+        public NodeParameterEditorDefinition ResolveNodeParameterEditor(FlowNodeViewModel node, string key)
+        {
+            var nodeType = node == null ? string.Empty : node.NodeType;
+            var fallback = NodeCatalog.ResolveParameterEditor(nodeType, key);
+            IEnumerable<string> options = null;
+            if (string.Equals(key, "CameraName", StringComparison.OrdinalIgnoreCase))
+                options = AvailableStationCameras;
+            else if (string.Equals(key, "ControllerName", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(key, "LightControllerName", StringComparison.OrdinalIgnoreCase))
+                options = LightControllers.Where(x => x.Enabled && (string.IsNullOrWhiteSpace(StationName) ||
+                    string.Equals(x.StationName, StationName, StringComparison.OrdinalIgnoreCase))).Select(x => x.Name);
+            else if (string.Equals(key, "ImageSourceKey", StringComparison.OrdinalIgnoreCase))
+                options = AvailableImageSources;
+            else if (string.Equals(key, "InputKey", StringComparison.OrdinalIgnoreCase))
+                options = AvailableJudgeDataSources;
+            else if (string.Equals(key, "SourceKey", StringComparison.OrdinalIgnoreCase))
+                options = AvailableDataSources;
+            else if (string.Equals(key, "Channel", StringComparison.OrdinalIgnoreCase))
+                options = AvailableCommunicationChannels;
+            else if (string.Equals(key, "ProcedureName", StringComparison.OrdinalIgnoreCase) &&
+                     string.Equals(nodeType, "VisionMasterProcedureNode", StringComparison.OrdinalIgnoreCase))
+                options = Procedures;
+            if (options == null) return fallback;
+            return new NodeParameterEditorDefinition(NodeParameterEditorKind.Enum,
+                options.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase), true);
+        }
         public bool IsContinuousRunning { get { return _isContinuousRunning; } private set { if (Set(ref _isContinuousRunning, value)) RefreshCommunicationStatusSnapshot(); } }
         public bool IsCommunicationTriggerRunning { get { return _isCommunicationTriggerRunning; } private set { Set(ref _isCommunicationTriggerRunning, value); } }
         public string ActiveRunMode { get { return _activeRunMode; } private set { Set(ref _activeRunMode, value ?? "Idle"); } }
@@ -695,6 +843,7 @@ namespace VisionFlowStudio.App
         {
             if (_runCancellation != null) _runCancellation.Cancel();
             _yoloFolderSequences.Clear();
+            _visualFolderSequences.Clear();
             _deletedNodes.Clear();
             ProjectName = "VisionFlowStudio";
             RecipeName = "Model_A";
@@ -726,6 +875,7 @@ namespace VisionFlowStudio.App
         public void NewFlow()
         {
             _yoloFolderSequences.Clear();
+            _visualFolderSequences.Clear();
             FlowSteps.Clear();
             FlowSteps.Add(FlowNodeViewModel.Create("图像准备", "LogNode", "采集", "Common", "Message", "图像输入已准备"));
             FlowSteps.Add(CreateVisionMasterNode());
@@ -840,6 +990,7 @@ namespace VisionFlowStudio.App
         {
             if (document == null) throw new ArgumentNullException("document");
             _yoloFolderSequences.Clear();
+            _visualFolderSequences.Clear();
             _deletedNodes.Clear();
             ProjectName = document.ProjectName; CurrentProjectPath = path;
             ResetRuntimeSession(document.RuntimeUi);
@@ -865,9 +1016,11 @@ namespace VisionFlowStudio.App
             var station = Stations.FirstOrDefault(x => string.Equals(x.Name, StationName, StringComparison.OrdinalIgnoreCase)) ?? Stations.FirstOrDefault();
             if (station != null) ActivateStation(station, false);
             else NewFlow();
+            StartAutomaticDeviceReconnect();
             RefreshProjectTree();
             UpdateActiveProjectMode();
             RefreshSavedProjectFingerprint();
+            if (_projectSwitchingConfigured && !preserveCommunications) RestartProjectModeTrigger();
         }
 
         private ProjectDocument CreateCurrentProjectDocument(DateTime modifiedTime)
@@ -925,7 +1078,9 @@ namespace VisionFlowStudio.App
         {
             _projectSwitchPasswordProvider = passwordProvider ?? delegate { return string.Empty; };
             if (!string.IsNullOrWhiteSpace(catalogPath)) _projectModeCatalogPath = Path.GetFullPath(catalogPath);
+            _projectSwitchingConfigured = true;
             ReloadProjectModes();
+            RestartProjectModeTrigger();
         }
 
         public void ReloadProjectModes()
@@ -933,14 +1088,33 @@ namespace VisionFlowStudio.App
             var document = ProjectModeCatalog.Load(_projectModeCatalogPath);
             ProjectModes.Clear();
             foreach (var mode in document.Modes.OrderBy(x => x.ModeId)) ProjectModes.Add(mode);
+            var trigger = document.Trigger ?? new ProjectModeTriggerDefinition();
+            ProjectModeTriggerEnabled = trigger.Enabled;
+            ProjectModeTriggerChannel = trigger.Channel;
+            ProjectModeTriggerAddress = trigger.Address;
+            ProjectModeTriggerDataType = trigger.DataType;
+            ProjectModeTriggerPollIntervalMs = trigger.PollIntervalMs;
             UpdateActiveProjectMode();
         }
 
         public void SaveProjectModes()
         {
-            ProjectModeCatalog.Save(_projectModeCatalogPath, ProjectModes);
+            ProjectModeCatalog.Save(_projectModeCatalogPath, ProjectModes, CreateProjectModeTriggerDefinition());
             ReloadProjectModes();
+            RestartProjectModeTrigger();
             AddLog("INFO", "工程模式映射已保存：" + _projectModeCatalogPath);
+        }
+
+        private ProjectModeTriggerDefinition CreateProjectModeTriggerDefinition()
+        {
+            return new ProjectModeTriggerDefinition
+            {
+                Enabled = ProjectModeTriggerEnabled,
+                Channel = ProjectModeTriggerChannel ?? string.Empty,
+                Address = ProjectModeTriggerAddress ?? string.Empty,
+                DataType = ProjectModeTriggerDataType ?? "Int16",
+                PollIntervalMs = ProjectModeTriggerPollIntervalMs
+            };
         }
 
         public ProjectModeDefinition AddProjectMode()
@@ -1384,9 +1558,308 @@ namespace VisionFlowStudio.App
             OnPropertyChanged("TriggerAddressLabel"); OnPropertyChanged("TriggerDataTypeLabel"); OnPropertyChanged("TriggerExpectedValueLabel"); OnPropertyChanged("TriggerHelpText");
         }
 
+        public void RefreshDeviceHealthStatus()
+        {
+            if (_uiServicesStopped || _deviceHealth == null) return;
+            var desiredKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var camera in Cameras.Where(x => x != null).ToArray())
+            {
+                var descriptor = CameraHealthDescriptor(camera);
+                desiredKeys.Add(descriptor.DeviceKey);
+                var snapshot = _cameras.GetConnectionSnapshot(camera.Vendor, camera.DeviceId);
+                if (_automaticReconnectEnabled && camera.Enabled && !string.IsNullOrWhiteSpace(camera.DeviceId) && !snapshot.IsConnected)
+                    ScheduleCameraReconnect(camera, descriptor.DeviceKey);
+                else if (snapshot.IsConnected)
+                    ClearReconnectState(descriptor.DeviceKey);
+                var reconnect = GetReconnectState(descriptor.DeviceKey);
+                var state = !camera.Enabled ? DeviceHealthState.Disabled
+                    : string.IsNullOrWhiteSpace(camera.DeviceId) ? DeviceHealthState.Offline
+                    : snapshot.IsConnected ? DeviceHealthState.Online
+                    : reconnect != null && reconnect.FailedAttempts >= 3 ? DeviceHealthState.Offline
+                    : reconnect != null ? DeviceHealthState.Connecting
+                    : DeviceHealthState.Offline;
+                var message = !camera.Enabled ? "相机已禁用"
+                    : string.IsNullOrWhiteSpace(camera.DeviceId) ? "尚未绑定物理相机"
+                    : snapshot.IsConnected ? snapshot.Description
+                    : FormatReconnectMessage(reconnect, "相机", snapshot.Description);
+                _deviceHealth.Report(descriptor, new DeviceHealthProbeResult(
+                    state, message, snapshot.IpAddress, null, DateTimeOffset.UtcNow, null,
+                    new Dictionary<string, string>
+                    {
+                        { "Vendor", camera.Vendor ?? string.Empty },
+                        { "DeviceId", camera.DeviceId ?? string.Empty },
+                        { "SerialNumber", snapshot.SerialNumber ?? string.Empty }
+                    }));
+            }
+
+            foreach (var light in LightControllers.Where(x => x != null).ToArray())
+            {
+                var descriptor = LightHealthDescriptor(light);
+                desiredKeys.Add(descriptor.DeviceKey);
+                var snapshot = _lights.GetConnectionSnapshot(light);
+                var state = !light.Enabled ? DeviceHealthState.Disabled
+                    : snapshot.IsConnected && snapshot.ConfigurationMatches ? DeviceHealthState.Online
+                    : DeviceHealthState.Offline;
+                _deviceHealth.Report(descriptor, new DeviceHealthProbeResult(
+                    state, snapshot.Description, null, null, DateTimeOffset.UtcNow, null,
+                    new Dictionary<string, string> { { "ConnectionMode", light.ConnectionMode ?? string.Empty } }));
+            }
+
+            foreach (var communication in Communications.Where(x => x != null).ToArray())
+            {
+                var descriptor = CommunicationHealthDescriptor(communication);
+                desiredKeys.Add(descriptor.DeviceKey);
+                var snapshot = _communications.GetConnectionSnapshot(communication);
+                var isTcp = CommunicationRegistry.IsTcpProtocol(communication.Protocol);
+                var isTcpServer = string.Equals(communication.Protocol, "TCP/IP Server", StringComparison.OrdinalIgnoreCase);
+                var communicationReady = snapshot.HasSession && snapshot.ConfigurationMatches &&
+                    (isTcpServer ? snapshot.IsListening : isTcp ? snapshot.IsConnected : snapshot.IsReady);
+                if (_automaticReconnectEnabled && communication.Enabled && !communicationReady)
+                    ScheduleCommunicationReconnect(communication, descriptor.DeviceKey);
+                else if (communicationReady)
+                    ClearReconnectState(descriptor.DeviceKey);
+                var reconnect = GetReconnectState(descriptor.DeviceKey);
+                DeviceHealthState state;
+                if (!communication.Enabled) state = DeviceHealthState.Disabled;
+                else if (communicationReady && isTcpServer && snapshot.ConnectedClientCount == 0) state = DeviceHealthState.Connecting;
+                else if (communicationReady) state = DeviceHealthState.Online;
+                else if (reconnect != null && reconnect.FailedAttempts >= 3) state = DeviceHealthState.Offline;
+                else if (reconnect != null) state = DeviceHealthState.Connecting;
+                else state = DeviceHealthState.Offline;
+                var message = communicationReady
+                    ? snapshot.Description
+                    : FormatReconnectMessage(reconnect, "通讯", snapshot.Description);
+                _deviceHealth.Report(descriptor, new DeviceHealthProbeResult(
+                    state, message, null, snapshot.ConnectedClientCount, DateTimeOffset.UtcNow, null,
+                    new Dictionary<string, string>
+                    {
+                        { "Protocol", communication.Protocol ?? string.Empty },
+                        { "QueuedMessages", snapshot.QueuedMessageCount.ToString(CultureInfo.InvariantCulture) },
+                        { "DroppedMessages", snapshot.DroppedMessageCount.ToString(CultureInfo.InvariantCulture) }
+                    }));
+            }
+
+            foreach (var stale in _deviceHealth.GetSnapshots().Where(x => !desiredKeys.Contains(x.DeviceKey)).ToArray())
+                _deviceHealth.RemoveDevice(stale.DeviceKey);
+        }
+
+        public void ShutdownUiServices()
+        {
+            if (_uiServicesStopped) return;
+            _uiServicesStopped = true;
+            _clockTimer.Stop();
+            _deviceReconnectCancellation.Cancel();
+            StopProjectModeTrigger();
+            LocalizationService.LanguageChanged -= OnLanguageChanged;
+            _deviceHealth.Dispose();
+        }
+
+        public void StartAutomaticDeviceReconnect()
+        {
+            if (_uiServicesStopped) return;
+            _automaticReconnectEnabled = true;
+            ResetAutomaticReconnectState();
+            RefreshDeviceHealthStatus();
+        }
+
+        private void ResetAutomaticReconnectState()
+        {
+            lock (_deviceReconnectSync)
+            {
+                _deviceReconnectGeneration++;
+                _deviceReconnectStates.Clear();
+            }
+        }
+
+        private DeviceReconnectState GetReconnectState(string key)
+        {
+            lock (_deviceReconnectSync)
+            {
+                DeviceReconnectState state;
+                if (!_deviceReconnectStates.TryGetValue(key, out state)) return null;
+                return state.Clone();
+            }
+        }
+
+        private void ClearReconnectState(string key)
+        {
+            lock (_deviceReconnectSync) _deviceReconnectStates.Remove(key);
+        }
+
+        private bool TryBeginReconnect(string key, out int attempt, out long generation)
+        {
+            attempt = 0;
+            generation = 0;
+            if (_uiServicesStopped || _deviceReconnectCancellation.IsCancellationRequested || IsBusy) return false;
+            lock (_deviceReconnectSync)
+            {
+                DeviceReconnectState state;
+                if (!_deviceReconnectStates.TryGetValue(key, out state))
+                {
+                    state = new DeviceReconnectState();
+                    _deviceReconnectStates[key] = state;
+                }
+                if (state.Attempting || DateTime.UtcNow < state.NextAttemptUtc) return false;
+                state.Attempting = true;
+                state.CurrentAttempt = state.FailedAttempts >= 3 ? 3 : state.FailedAttempts + 1;
+                attempt = state.CurrentAttempt;
+                generation = _deviceReconnectGeneration;
+                return true;
+            }
+        }
+
+        private void CompleteReconnect(string key, int attempt, long generation, bool success, string error)
+        {
+            lock (_deviceReconnectSync)
+            {
+                if (generation != _deviceReconnectGeneration) return;
+                DeviceReconnectState state;
+                if (!_deviceReconnectStates.TryGetValue(key, out state)) return;
+                state.Attempting = false;
+                state.CurrentAttempt = 0;
+                if (success)
+                {
+                    _deviceReconnectStates.Remove(key);
+                    return;
+                }
+                state.FailedAttempts = Math.Min(3, Math.Max(state.FailedAttempts + 1, attempt));
+                state.LastError = error ?? string.Empty;
+                state.NextAttemptUtc = DateTime.UtcNow.AddSeconds(state.FailedAttempts >= 3 ? 10 : 1);
+            }
+        }
+
+        private void ScheduleCameraReconnect(CameraDefinition camera, string key)
+        {
+            int attempt; long generation;
+            if (!TryBeginReconnect(key, out attempt, out generation)) return;
+            var vendor = camera.Vendor ?? string.Empty;
+            var deviceId = camera.DeviceId ?? string.Empty;
+            try { _visionMaster.CloseSolution(); RefreshPlatformStatus(); }
+            catch { }
+            ObserveAutomaticReconnect(Task.Run(delegate
+            {
+                try
+                {
+                    _cameras.Connect(vendor, deviceId);
+                    CompleteReconnect(key, attempt, generation, true, null);
+                }
+                catch (Exception ex)
+                {
+                    CompleteReconnect(key, attempt, generation, false, ex.Message);
+                }
+                RequestDeviceHealthRefresh();
+            }, _deviceReconnectCancellation.Token));
+        }
+
+        private void ScheduleCommunicationReconnect(CommunicationDefinition communication, string key)
+        {
+            int attempt; long generation;
+            if (!TryBeginReconnect(key, out attempt, out generation)) return;
+            ObserveAutomaticReconnect(Task.Run(delegate
+            {
+                var result = _communications.TestConnection(communication);
+                CompleteReconnect(key, attempt, generation, result.Success, result.Message);
+                RequestDeviceHealthRefresh();
+            }, _deviceReconnectCancellation.Token));
+        }
+
+        private void RequestDeviceHealthRefresh()
+        {
+            if (_uiServicesStopped || _deviceReconnectCancellation.IsCancellationRequested) return;
+            var dispatcher = System.Windows.Application.Current == null ? null : System.Windows.Application.Current.Dispatcher;
+            // In the desktop application all observable health state is refreshed by
+            // the WPF dispatcher. Headless tests have no dispatcher and poll explicitly;
+            // never enumerate UI collections from a worker thread in that case.
+            if (dispatcher == null) return;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(new Action(RefreshDeviceHealthStatus), DispatcherPriority.Background);
+                return;
+            }
+            RefreshDeviceHealthStatus();
+        }
+
+        private static void ObserveAutomaticReconnect(Task task)
+        {
+            if (task == null) return;
+            task.ContinueWith(x => { var ignored = x.Exception; }, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        private static string FormatReconnectMessage(DeviceReconnectState state, string kind, string fallback)
+        {
+            if (state == null) return string.IsNullOrWhiteSpace(fallback) ? kind + "等待自动连接" : fallback;
+            if (state.FailedAttempts >= 3)
+                return string.Format(state.Attempting ? "{0}已确认离线，正在后台重连：{1}" : "{0}自动重连 3 次失败：{1}", kind, string.IsNullOrWhiteSpace(state.LastError) ? fallback : state.LastError);
+            if (state.Attempting) return string.Format("{0}自动连接中（第 {1}/3 次）", kind, Math.Max(1, state.CurrentAttempt));
+            if (state.FailedAttempts > 0)
+                return string.Format("{0}重连失败 {1}/3，准备重试：{2}", kind, state.FailedAttempts, string.IsNullOrWhiteSpace(state.LastError) ? fallback : state.LastError);
+            return kind + "等待自动连接";
+        }
+
+        private sealed class DeviceReconnectState
+        {
+            public int FailedAttempts;
+            public int CurrentAttempt;
+            public bool Attempting;
+            public DateTime NextAttemptUtc;
+            public string LastError = string.Empty;
+
+            public DeviceReconnectState Clone()
+            {
+                return new DeviceReconnectState
+                {
+                    FailedAttempts = FailedAttempts,
+                    CurrentAttempt = CurrentAttempt,
+                    Attempting = Attempting,
+                    NextAttemptUtc = NextAttemptUtc,
+                    LastError = LastError
+                };
+            }
+        }
+
+        private static DeviceHealthDescriptor CameraHealthDescriptor(CameraDefinition camera)
+        {
+            return new DeviceHealthDescriptor(CameraHealthKey(camera), camera.Name, DeviceHealthKind.Camera, camera.StationName, camera.Enabled, true);
+        }
+
+        private static DeviceHealthDescriptor LightHealthDescriptor(LightControllerDefinition light)
+        {
+            return new DeviceHealthDescriptor(LightHealthKey(light), light.Name, DeviceHealthKind.LightController, light.StationName, light.Enabled, true);
+        }
+
+        private static DeviceHealthDescriptor CommunicationHealthDescriptor(CommunicationDefinition communication)
+        {
+            return new DeviceHealthDescriptor(CommunicationHealthKey(communication), communication.Name, DeviceHealthKind.Communication, string.Empty, communication.Enabled, true);
+        }
+
+        private static string CameraHealthKey(CameraDefinition camera)
+        {
+            return "Camera|" + (camera == null ? string.Empty : camera.StationName ?? string.Empty) + "|" +
+                (camera == null ? string.Empty : camera.Name ?? string.Empty);
+        }
+
+        private static string LightHealthKey(LightControllerDefinition light)
+        {
+            return "Light|" + (light == null ? string.Empty : light.StationName ?? string.Empty) + "|" +
+                (light == null ? string.Empty : light.Name ?? string.Empty);
+        }
+
+        private static string CommunicationHealthKey(CommunicationDefinition communication)
+        {
+            return "Communication|" + (communication == null ? string.Empty : communication.Name ?? string.Empty);
+        }
+
+        private DeviceHealthEntry FindDeviceHealth(string key)
+        {
+            return _deviceHealth.Devices.FirstOrDefault(x => string.Equals(x.DeviceKey, key, StringComparison.OrdinalIgnoreCase));
+        }
+
         public void RefreshProjectTree(bool refreshRouteChoices = true)
         {
             if (ProjectTree == null) return;
+            RefreshDeviceHealthStatus();
             var root = new ProjectTreeNodeViewModel { Header = ProjectName, Kind = "Project", Model = this };
             var recipesGroup = new ProjectTreeNodeViewModel { Header = LocalizationService.IsEnglish ? LocalizationService.T("产品型号组") : "产品型号", Kind = "Recipes", Model = Recipes };
             foreach (var recipe in Recipes)
@@ -1398,9 +1871,9 @@ namespace VisionFlowStudio.App
             {
                 var stationNode = new ProjectTreeNodeViewModel { Header = station.Name, Kind = "Station", Model = station };
                 foreach (var light in LightControllers.Where(x => string.Equals(x.StationName, station.Name, StringComparison.OrdinalIgnoreCase)))
-                    stationNode.Children.Add(new ProjectTreeNodeViewModel { Header = light.Name + "  [" + light.ConnectionMode + "]", Kind = "LightController", Model = light });
+                    stationNode.Children.Add(new ProjectTreeNodeViewModel { Header = light.Name + "  [" + light.ConnectionMode + "]", Kind = "LightController", Model = light, DeviceHealth = FindDeviceHealth(LightHealthKey(light)) });
                 foreach (var camera in Cameras.Where(x => string.Equals(x.StationName, station.Name, StringComparison.OrdinalIgnoreCase)))
-                    stationNode.Children.Add(new ProjectTreeNodeViewModel { Header = camera.Name, Kind = "Camera", Model = camera });
+                    stationNode.Children.Add(new ProjectTreeNodeViewModel { Header = camera.Name, Kind = "Camera", Model = camera, DeviceHealth = FindDeviceHealth(CameraHealthKey(camera)) });
                 foreach (var recipe in Recipes)
                 {
                     var flows = StationFlows
@@ -1420,7 +1893,7 @@ namespace VisionFlowStudio.App
             }
             root.Children.Add(stationsGroup);
             var communication = new ProjectTreeNodeViewModel { Header = LocalizationService.IsEnglish ? LocalizationService.T("通信配置组") : "通信配置", Kind = "Communications", Model = Communications };
-            foreach (var item in Communications) communication.Children.Add(new ProjectTreeNodeViewModel { Header = item.Name + "  [" + item.Protocol + "]", Kind = "Communication", Model = item });
+            foreach (var item in Communications) communication.Children.Add(new ProjectTreeNodeViewModel { Header = item.Name + "  [" + item.Protocol + "]", Kind = "Communication", Model = item, DeviceHealth = FindDeviceHealth(CommunicationHealthKey(item)) });
             root.Children.Add(communication);
             ProjectTree.Clear(); ProjectTree.Add(root);
             RefreshStationCameraChoices();
@@ -1456,6 +1929,70 @@ namespace VisionFlowStudio.App
         public void ReloadHalconProcedure(string path)
         {
             path = ResolveActiveProgramPath(path); _halcon.ReloadProcedure(path); RefreshRouteChoices(true); AddLog("HALCON", "已重新加载 Procedure：" + path);
+        }
+
+        public HalconRunConfig CreateHalconDebugConfig(FlowNodeViewModel node, string imagePath)
+        {
+            if (node == null) throw new ArgumentNullException("node");
+            var config = new HalconRunConfig
+            {
+                ProcedurePath = ResolveActiveProgramPath(node.Get("ProcedurePath", HalconProcedurePath)),
+                ImagePath = imagePath ?? string.Empty,
+                ImageInputName = node.Get("ImageInputName", HalconImageInputName),
+                OkOutputName = node.Get("OkOutputName", HalconOkOutputName)
+            };
+            foreach (var parameter in node.Parameters.Where(p => p.Key != null && p.Key.StartsWith("Input.", StringComparison.OrdinalIgnoreCase)))
+                config.ControlInputs[parameter.Key.Substring(6)] = parameter.Value;
+            return config;
+        }
+
+        public IHalconDebugSession CreateHalconDebugSession(HalconDebugSessionOptions options)
+        {
+            var factory = _halcon as IHalconDebugSessionFactory;
+            if (factory == null) throw new NotSupportedException("当前 HALCON 适配器不支持 HDevelop 远程调试");
+            return factory.CreateDebugSession(options);
+        }
+
+        public VisionContext CreateHalconDebugContext()
+        {
+            return new VisionContext { ProjectName = ProjectName, RecipeName = RecipeName, StationName = StationName };
+        }
+
+        public async Task<NodeRunResult> RunHalconObserverAsync(FlowNodeViewModel node, CancellationToken token)
+        {
+            if (node == null) throw new ArgumentNullException("node");
+            if (!string.Equals(node.NodeType, "HalconProcedureNode", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("运行观察器仅支持 HALCON Procedure 节点");
+            IsBusy = true;
+            RunState = "HALCON 观察运行中";
+            ResetNodeForRun(node);
+            node.Status = "Running";
+            await Task.Delay(1);
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                var context = CreateHalconDebugContext();
+                FolderImageSelection selection;
+                var imagePath = ResolveVisualImagePath(node, context, ImagePath, out selection);
+                if (!string.IsNullOrWhiteSpace(imagePath)) context.Set("ImagePath", imagePath);
+                var config = CreateHalconDebugConfig(node, imagePath);
+                var result = await Task.Run(() => _halcon.Run(config, context));
+                AddVisualImageOutputs(result, imagePath, selection);
+                ApplyHalconDebugResult(node, result);
+                return result;
+            }
+            finally { IsBusy = false; }
+        }
+
+        public void ApplyHalconDebugResult(FlowNodeViewModel node, NodeRunResult result)
+        {
+            if (node == null || result == null) return;
+            node.ApplyResult(result);
+            ResultState = result.Status == NodeRunStatus.Ok ? "OK" : result.Status == NodeRunStatus.Ng ? "NG" : result.Status == NodeRunStatus.Skipped ? "STOP" : "ERROR";
+            ResultMessage = result.Message;
+            CycleTime = result.CostMs.ToString("0.0 ms");
+            AddLog(ResultState, result.Message);
+            RunState = result.Status == NodeRunStatus.Skipped ? "调试已停止" : "运行完成";
         }
 
         public void RefreshVisionOutputChoices()
@@ -2067,6 +2604,97 @@ namespace VisionFlowStudio.App
             Renumber();
         }
 
+        public void ApplyAiFlowPlan(AiFlowPlanCompilation compilation)
+        {
+            if (compilation == null) throw new ArgumentNullException(nameof(compilation));
+            ValidateAndCompleteAiFlowPlan(compilation);
+            if (!compilation.IsValid) throw new InvalidOperationException("AI 流程方案未通过本地校验，不能应用。");
+            if (IsBusy) throw new InvalidOperationException("流程正在运行，不能应用 AI 流程方案。");
+            if (compilation.Nodes.Count > 0 && string.Equals(compilation.Operation, "append", StringComparison.OrdinalIgnoreCase))
+            {
+                var existingNames = new HashSet<string>(FlowSteps.Select(x => x.NodeName), StringComparer.OrdinalIgnoreCase);
+                var duplicate = compilation.Nodes.FirstOrDefault(x => existingNames.Contains(x.NodeName));
+                if (duplicate != null) throw new InvalidOperationException("追加方案包含与当前流程同名的节点：" + duplicate.NodeName + "。请在需求中指定不同节点名称后重新生成。");
+            }
+
+            foreach (var camera in compilation.Cameras)
+            {
+                var index = Cameras.ToList().FindIndex(x => string.Equals(x.Name, camera.Name, StringComparison.OrdinalIgnoreCase) && string.Equals(x.StationName, camera.StationName, StringComparison.OrdinalIgnoreCase));
+                if (index >= 0) Cameras[index] = camera; else Cameras.Add(camera);
+            }
+            foreach (var communication in compilation.Communications)
+            {
+                var index = Communications.ToList().FindIndex(x => string.Equals(x.Name, communication.Name, StringComparison.OrdinalIgnoreCase));
+                if (index >= 0) Communications[index] = communication; else Communications.Add(communication);
+            }
+
+            if (compilation.Nodes.Count > 0 && !string.Equals(compilation.Operation, "append", StringComparison.OrdinalIgnoreCase)) FlowSteps.Clear();
+
+            foreach (var config in compilation.Nodes) FlowSteps.Add(new FlowNodeViewModel(config));
+            SelectedNode = FlowSteps.FirstOrDefault();
+            Renumber();
+            CaptureCurrentStationFlow();
+            RefreshRouteChoices();
+            RefreshImageDocuments();
+            RefreshProjectTree();
+            SelectActiveFlowImageDocument();
+            AddLog("AI", string.Format("已应用 DeepSeek 流程方案：{0}，节点 {1}，相机 {2}，通信 {3}。", compilation.Summary, compilation.Nodes.Count, compilation.Cameras.Count, compilation.Communications.Count));
+            RaiseCommands();
+        }
+
+        public void ValidateAndCompleteAiFlowPlan(AiFlowPlanCompilation compilation)
+        {
+            AiFlowStrictValidator.ValidateAndComplete(this, compilation);
+        }
+
+        public HalconProcedureValidationResult ValidateGeneratedHalconProcedure(AiHalconProcedureCompilation compilation)
+        {
+            if (compilation == null) throw new ArgumentNullException(nameof(compilation));
+            if (string.IsNullOrWhiteSpace(compilation.Xml) || string.IsNullOrWhiteSpace(compilation.ProcedureName))
+                return new HalconProcedureValidationResult { IsValid = false, Message = "HDVP 内容或过程名为空。" };
+            var validator = _halcon as IHalconProcedureValidator;
+            if (validator == null) return new HalconProcedureValidationResult { IsValid = false, Message = "当前 HALCON 适配器不支持 HDevEngine 加载校验。" };
+            var directory = Path.Combine(Path.GetTempPath(), "VisionFlowAiHdvp_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(directory);
+                var path = Path.Combine(directory, compilation.ProcedureName + ".hdvp");
+                File.WriteAllText(path, compilation.Xml, new UTF8Encoding(false));
+                return validator.ValidateProcedure(path);
+            }
+            finally
+            {
+                try { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+                catch { }
+            }
+        }
+
+        public void ApplyGeneratedHalconProcedure(string fullPath, AiHalconProcedureCompilation compilation)
+        {
+            if (compilation == null) throw new ArgumentNullException(nameof(compilation));
+            if (!compilation.IsValid) throw new InvalidOperationException("AI 生成的 HDVP 未通过本地校验，不能应用。");
+            if (IsBusy) throw new InvalidOperationException("流程正在运行，不能绑定新的 HALCON Procedure。");
+            string storedPath;
+            if (!TryStoreVisionProgramPath(fullPath, out storedPath)) throw new InvalidOperationException("HDVP 必须保存在当前型号的视觉工程目录：" + ActiveVisionProgramDirectory);
+
+            var created = SelectedNode == null || !string.Equals(SelectedNode.NodeType, "HalconProcedureNode", StringComparison.OrdinalIgnoreCase);
+            if (created) AddHalconNode();
+            var node = SelectedNode;
+            node.SetParameter("ProcedurePath", storedPath);
+            node.SetParameter("ImageInputName", compilation.ImageInputName);
+            node.SetParameter("OkOutputName", compilation.OkOutputName);
+            var inputNames = new HashSet<string>(compilation.InputControl.Select(x => x.Name), StringComparer.OrdinalIgnoreCase);
+            foreach (var old in node.Parameters.Where(x => x.Key != null && x.Key.StartsWith("Input.", StringComparison.OrdinalIgnoreCase) && !inputNames.Contains(x.Key.Substring(6))).ToList()) node.Parameters.Remove(old);
+            foreach (var input in compilation.InputControl) node.SetParameter("Input." + input.Name, input.DefaultValue ?? string.Empty);
+            if (created) node.NodeName = "HALCON " + compilation.ProcedureName;
+            _halconProcedurePath = storedPath; _halconImageInputName = compilation.ImageInputName; _halconOkOutputName = compilation.OkOutputName;
+            OnPropertyChanged("HalconProcedurePath"); OnPropertyChanged("HalconImageInputName"); OnPropertyChanged("HalconOkOutputName");
+            _halcon.ReloadProcedure(fullPath);
+            CaptureCurrentStationFlow(); RefreshRouteChoices(true); RefreshProjectTree();
+            AddLog("AI", "已保存并绑定 DeepSeek 生成的 HALCON Procedure：" + storedPath);
+            RaiseCommands();
+        }
+
         public void AddVisionMasterNode()
         {
             var node = CreateVisionMasterNode();
@@ -2079,7 +2707,8 @@ namespace VisionFlowStudio.App
         {
             var node = FlowNodeViewModel.Create("VisionPro ToolBlock", "VisionProToolBlockNode", "算法", "VisionPro",
                 "ToolBlockPath", VisionProToolBlockPath ?? string.Empty, "ImagePath", ImagePath ?? string.Empty,
-                "ImageSourceKey", SelectedImageSourceKey, "ImageInputName", VisionProImageInputName, "OkOutputName", VisionProOkOutputName);
+                "ImageSourceKey", SelectedImageSourceKey, "ImageInputName", VisionProImageInputName, "OkOutputName", VisionProOkOutputName,
+                "ImageInputMode", "SingleFile", "ImageFolder", string.Empty, "IncludeSubfolders", "False", "LoopFolder", "True", "FolderSort", "NameAscending");
             FlowSteps.Add(node); SelectedNode = node; Renumber();
         }
 
@@ -2087,7 +2716,8 @@ namespace VisionFlowStudio.App
         {
             var node = FlowNodeViewModel.Create("HALCON Procedure", "HalconProcedureNode", "算法", "HALCON",
                 "ProcedurePath", HalconProcedurePath ?? string.Empty, "ImagePath", ImagePath ?? string.Empty,
-                "ImageSourceKey", SelectedImageSourceKey, "ImageInputName", HalconImageInputName, "OkOutputName", HalconOkOutputName);
+                "ImageSourceKey", SelectedImageSourceKey, "ImageInputName", HalconImageInputName, "OkOutputName", HalconOkOutputName,
+                "ImageInputMode", "SingleFile", "ImageFolder", string.Empty, "IncludeSubfolders", "False", "LoopFolder", "True", "FolderSort", "NameAscending");
             FlowSteps.Add(node); SelectedNode = node; Renumber();
         }
 
@@ -2096,7 +2726,8 @@ namespace VisionFlowStudio.App
             return FlowNodeViewModel.Create("VisionMaster 流程", "VisionMasterProcedureNode", "算法", "VisionMaster",
                 "SolutionPath", SolutionPath ?? string.Empty, "ProcedureName", SelectedProcedure ?? "流程1",
                 "ImagePath", ImagePath ?? string.Empty, "ImageSourceKey", SelectedImageSourceKey, "ImageInputName", ImageInputName,
-                "OkOutputName", OkOutputName, "SolutionPassword", string.Empty);
+                "OkOutputName", OkOutputName, "SolutionPassword", string.Empty,
+                "ImageInputMode", "SingleFile", "ImageFolder", string.Empty, "IncludeSubfolders", "False", "LoopFolder", "True", "FolderSort", "NameAscending");
         }
 
         private void DeleteNode()
@@ -2210,6 +2841,7 @@ namespace VisionFlowStudio.App
 
         private async Task RunFlowAsync(int start, int end)
         {
+            if (!ValidateFlowBeforeRun(FlowSteps.Take(Math.Min(FlowSteps.Count, end + 1)).Select(x => x.ToConfig()), StationName, "当前流程")) return;
             if (!BeginRun("Single")) return;
             try { await RunFlowCoreAsync(start, end, _runCancellation.Token); }
             catch (OperationCanceledException) { SetStoppedState(); }
@@ -2234,6 +2866,8 @@ namespace VisionFlowStudio.App
             CaptureCurrentStationFlow();
             var recipeName = RecipeName;
             var flows = GetEnabledProductionFlowsForRecipe(recipeName);
+            foreach (var flow in flows)
+                if (!ValidateFlowBeforeRun(flow.Flow == null ? null : flow.Flow.Nodes, flow.StationName, GetFlowRouteName(flow))) return;
             if (flows.Count == 0 || !BeginRun("Single")) return;
 
             var okCount = 0;
@@ -2281,6 +2915,7 @@ namespace VisionFlowStudio.App
         }
         private async Task RunContinuousAsync()
         {
+            if (!ValidateFlowBeforeRun(FlowSteps.Select(x => x.ToConfig()), StationName, "当前流程")) return;
             if (!BeginRun("Continuous")) return;
             IsContinuousRunning = true;
             try
@@ -2298,6 +2933,7 @@ namespace VisionFlowStudio.App
 
         private async Task RunCommunicationTriggerAsync()
         {
+            if (!ValidateFlowBeforeRun(FlowSteps.Select(x => x.ToConfig()), StationName, "当前流程")) return;
             if (!BeginRun("Communication")) return;
             IsCommunicationTriggerRunning = true;
             try
@@ -2319,6 +2955,11 @@ namespace VisionFlowStudio.App
         {
             var routes = GetTcpFlowRoutesForRecipe(RecipeName);
             if (routes.Count == 0) throw new InvalidOperationException("当前型号没有配置可用的 TCP/IP 流程触发路由：" + RecipeName);
+            foreach (var route in routes)
+            {
+                var readiness = AiFlowStrictValidator.ValidateRuntime(this, route.Flow == null || route.Flow.Flow == null ? null : route.Flow.Flow.Nodes, route.Flow == null ? StationName : route.Flow.StationName);
+                if (readiness.Count > 0) throw new InvalidOperationException(GetFlowRouteName(route.Flow) + " 运行前检查失败：" + string.Join("；", readiness));
+            }
             PrepareTcpFlowRoutes(routes);
             SetTcpDispatcherWaitingState(routes);
             while (!token.IsCancellationRequested)
@@ -2476,12 +3117,28 @@ namespace VisionFlowStudio.App
             object command; object requested;
             if (!data.TryGetValue("CommunicationTrigger." + trigger.RecipeSwitchCommandField.Trim(), out command) || !string.Equals(Convert.ToString(command, CultureInfo.InvariantCulture), trigger.RecipeSwitchCommandValue ?? string.Empty, StringComparison.Ordinal)) return false;
             if (!data.TryGetValue("CommunicationTrigger." + trigger.RecipeSwitchValueField.Trim(), out requested)) throw new InvalidOperationException("配方切换字段不存在：" + trigger.RecipeSwitchValueField);
-            var value = Convert.ToString(requested, CultureInfo.InvariantCulture) ?? string.Empty;
-            long modeId;
-            if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out modeId) || modeId < 0)
-                throw new InvalidOperationException("工程模式编号必须是大于等于 0 的整数：" + value);
-            SwitchProjectMode(modeId);
-            AddLog("MODE", string.Format("收到 {0}，已切换整个工程到模式 {1}", trigger.RecipeSwitchCommandValue, modeId));
+            var value = (Convert.ToString(requested, CultureInfo.InvariantCulture) ?? string.Empty).Trim();
+            if (string.Equals(trigger.RecipeSwitchCommandValue, "SetMode", StringComparison.OrdinalIgnoreCase))
+            {
+                long modeId;
+                if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out modeId) || modeId < 0)
+                    throw new InvalidOperationException("工程模式编号必须是大于等于 0 的整数：" + value);
+                SwitchProjectMode(modeId);
+                AddLog("MODE", string.Format("收到 {0}，已切换整个工程到模式 {1}", trigger.RecipeSwitchCommandValue, modeId));
+                return true;
+            }
+
+            var available = Recipes.Where(x => x != null && x.Enabled).ToList();
+            var recipe = available.FirstOrDefault(x => string.Equals(x.Name, value, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrWhiteSpace(x.ProductCode) && string.Equals(x.ProductCode, value, StringComparison.OrdinalIgnoreCase)));
+            int recipeIndex;
+            if (recipe == null && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out recipeIndex) &&
+                recipeIndex >= 0 && recipeIndex < available.Count)
+                recipe = available[recipeIndex];
+            if (recipe == null)
+                throw new KeyNotFoundException("未找到匹配的型号名称、产品编码或型号序号：" + value);
+            ActivateRecipe(recipe);
+            AddLog("RECIPE", string.Format("收到 {0}，已切换当前工程型号到 {1}", trigger.RecipeSwitchCommandValue, recipe.Name));
             return true;
         }
 
@@ -2611,6 +3268,170 @@ namespace VisionFlowStudio.App
                 string.Equals(runState, "节点调试中", StringComparison.OrdinalIgnoreCase) || string.Equals(runState, "加载方案中", StringComparison.OrdinalIgnoreCase);
         }
 
+        public void RestartProjectModeTrigger()
+        {
+            StopProjectModeTrigger();
+            if (!_projectSwitchingConfigured || !ProjectModeTriggerEnabled)
+            {
+                ProjectModeTriggerStatus = "工程切换监听未启用";
+                return;
+            }
+
+            var trigger = CreateProjectModeTriggerDefinition();
+            ProjectModeCatalog.NormalizeTrigger(trigger);
+            var channel = Communications.FirstOrDefault(x => x != null && x.Enabled && string.Equals(x.Name, trigger.Channel, StringComparison.OrdinalIgnoreCase));
+            if (channel == null)
+            {
+                ProjectModeTriggerStatus = "工程切换通道不存在或未启用：" + trigger.Channel;
+                return;
+            }
+
+            var cancellation = new CancellationTokenSource();
+            lock (_projectModeTriggerSync)
+            {
+                _projectModeTriggerCancellation = cancellation;
+                _projectModeTriggerTask = Task.Run(() => RunProjectModeTriggerLoopAsync(trigger, channel, cancellation.Token));
+            }
+            ProjectModeTriggerStatus = CommunicationRegistry.IsTcpProtocol(channel.Protocol)
+                ? "工程切换监听中：TCP JSON SetMode / RecipeMode"
+                : string.Format("工程切换监听中：{0}.{1} ({2})", trigger.Channel, trigger.Address, trigger.DataType);
+        }
+
+        private void StopProjectModeTrigger()
+        {
+            CancellationTokenSource cancellation;
+            Task task;
+            lock (_projectModeTriggerSync)
+            {
+                cancellation = _projectModeTriggerCancellation;
+                task = _projectModeTriggerTask;
+                _projectModeTriggerCancellation = null;
+                _projectModeTriggerTask = null;
+            }
+            if (cancellation == null) return;
+            try { cancellation.Cancel(); }
+            catch (ObjectDisposedException) { }
+            if (task == null || task.IsCompleted) cancellation.Dispose();
+            else task.ContinueWith(delegate { cancellation.Dispose(); }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        private async Task RunProjectModeTriggerLoopAsync(ProjectModeTriggerDefinition trigger, CommunicationDefinition channel, CancellationToken token)
+        {
+            try
+            {
+                var isTcp = CommunicationRegistry.IsTcpProtocol(channel.Protocol);
+                while (!token.IsCancellationRequested)
+                {
+                    if (isTcp)
+                    {
+                        var ready = _communications.EnsureReady(channel);
+                        token.ThrowIfCancellationRequested();
+                        ReportProjectModeTriggerStatus(ready.Success
+                            ? "工程切换监听中：TCP JSON SetMode / RecipeMode"
+                            : "工程切换 TCP 通道未就绪：" + ready.Message);
+                        await Task.Delay(Math.Max(500, trigger.PollIntervalMs), token);
+                        continue;
+                    }
+
+                    var read = _communications.Read(channel, trigger.Address, trigger.DataType);
+                    token.ThrowIfCancellationRequested();
+                    if (!read.Success)
+                    {
+                        ReportProjectModeTriggerStatus("工程切换读取失败：" + read.Message);
+                        await Task.Delay(Math.Max(200, trigger.PollIntervalMs), token);
+                        continue;
+                    }
+                    if (read.HasValue) InvokeProjectModeTriggerValue(read.Value, trigger, channel);
+                    await Task.Delay(trigger.PollIntervalMs, token);
+                }
+            }
+            catch (OperationCanceledException) { }
+        }
+
+        private void InvokeProjectModeTriggerValue(object rawValue, ProjectModeTriggerDefinition trigger, CommunicationDefinition channel)
+        {
+            var dispatcher = System.Windows.Application.Current == null ? null : System.Windows.Application.Current.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+            {
+                if (Interlocked.Exchange(ref _projectModeTriggerApplyPending, 1) != 0) return;
+                dispatcher.BeginInvoke(new Action(delegate
+                {
+                    try { ApplyProjectModeTriggerValue(rawValue, trigger, channel); }
+                    finally { Interlocked.Exchange(ref _projectModeTriggerApplyPending, 0); }
+                }), DispatcherPriority.Background);
+                return;
+            }
+            ApplyProjectModeTriggerValue(rawValue, trigger, channel);
+        }
+
+        private void ApplyProjectModeTriggerValue(object rawValue, ProjectModeTriggerDefinition trigger, CommunicationDefinition channel)
+        {
+            long modeId;
+            if (!TryParseProjectModeId(rawValue, out modeId))
+            {
+                ProjectModeTriggerStatus = string.Format("工程切换值无效：{0}.{1}={2}", trigger.Channel, trigger.Address, Convert.ToString(rawValue, CultureInfo.InvariantCulture));
+                return;
+            }
+            if (ActiveProjectModeId == modeId)
+            {
+                _projectModeTriggerFailedMode = null;
+                ProjectModeTriggerStatus = string.Format("工程切换监听中：当前模式 {0}", modeId);
+                return;
+            }
+            if (IsVisionProcessing())
+            {
+                ProjectModeTriggerStatus = string.Format("工程切换等待流程结束：请求模式 {0}", modeId);
+                return;
+            }
+            if (_projectModeTriggerFailedMode == modeId && DateTime.UtcNow < _projectModeTriggerRetryUtc) return;
+
+            try
+            {
+                SwitchProjectMode(modeId);
+                _projectModeTriggerFailedMode = null;
+                ProjectModeTriggerStatus = string.Format("工程切换监听中：已切换到模式 {0}", modeId);
+                AddLog("MODE", string.Format("{0}.{1}={2}，已切换整个工程到 {3}", channel.Name, trigger.Address, modeId, ProjectName));
+            }
+            catch (Exception ex)
+            {
+                _projectModeTriggerFailedMode = modeId;
+                _projectModeTriggerRetryUtc = DateTime.UtcNow.AddSeconds(5);
+                ProjectModeTriggerStatus = string.Format("工程切换模式 {0} 失败：{1}", modeId, ex.Message);
+                AddLog("WARN", ProjectModeTriggerStatus);
+            }
+        }
+
+        private static bool TryParseProjectModeId(object value, out long modeId)
+        {
+            if (value is bool)
+            {
+                modeId = (bool)value ? 1L : 0L;
+                return true;
+            }
+            var text = (Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty).Trim();
+            if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out modeId) && modeId >= 0) return true;
+            decimal number;
+            if (decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out number) &&
+                number >= 0 && decimal.Truncate(number) == number && number <= long.MaxValue)
+            {
+                modeId = decimal.ToInt64(number);
+                return true;
+            }
+            modeId = 0;
+            return false;
+        }
+
+        private void ReportProjectModeTriggerStatus(string status)
+        {
+            var dispatcher = System.Windows.Application.Current == null ? null : System.Windows.Application.Current.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(new Action(delegate { ProjectModeTriggerStatus = status; }), DispatcherPriority.Background);
+                return;
+            }
+            ProjectModeTriggerStatus = status;
+        }
+
         private bool IsVisionProcessing()
         {
             return IsProcessingState(_isContinuousRunning, _runState);
@@ -2717,6 +3538,15 @@ namespace VisionFlowStudio.App
             ActiveRunMode = string.IsNullOrWhiteSpace(mode) ? "Single" : mode;
             IsBusy = true; _runCancellation = new CancellationTokenSource(); RaiseCommands(); return true;
         }
+        private bool ValidateFlowBeforeRun(IEnumerable<FlowNodeConfig> nodes, string stationName, string owner)
+        {
+            var errors = AiFlowStrictValidator.ValidateRuntime(this, nodes, stationName);
+            if (errors.Count == 0) return true;
+            ResultState = "ERROR"; RunState = "运行前检查失败";
+            ResultMessage = (string.IsNullOrWhiteSpace(owner) ? "流程" : owner) + " 尚未达到可运行状态：" + string.Join("；", errors.Take(8)) + (errors.Count > 8 ? "；另有 " + (errors.Count - 8) + " 项" : string.Empty);
+            AddLog("ERROR", ResultMessage); UpdateSelectedImageDocumentState();
+            return false;
+        }
         private void EndRun()
         {
             if (_runCancellation != null) { _runCancellation.Dispose(); _runCancellation = null; }
@@ -2728,6 +3558,7 @@ namespace VisionFlowStudio.App
         {
             if (start < 0 || end < start || end >= FlowSteps.Count) return;
             RunState = "流程运行中"; ResultState = "RUN";
+            for (var resetIndex = start; resetIndex <= end; resetIndex++) ResetNodeForRun(FlowSteps[resetIndex]);
             var executionImageKey = ActiveFlowDocumentKey();
             var executionImageDocument = FindImageDocument(executionImageKey);
             var total = Stopwatch.StartNew();
@@ -2749,14 +3580,38 @@ namespace VisionFlowStudio.App
                     var skipped = new NodeRunResult { Status = NodeRunStatus.Skipped, Message = skipReason };
                     node.ApplyResult(skipped); RecordRuntimeNodeState(node, skipped, context); continue;
                 }
-                node.Status = "Running"; var result = await ExecuteNodeAsync(node, context, token, executionImageDocument); node.ApplyResult(result);
+                node.Status = "Running";
+                if (executionImageDocument != null)
+                {
+                    executionImageDocument.ResultState = "RUN";
+                    executionImageDocument.ResultMessage = "正在运行：" + node.NodeName;
+                    executionImageDocument.CycleTime = "--";
+                }
+                await YieldForUiRenderAsync();
+                var result = await ExecuteNodeAsync(node, context, token, executionImageDocument); node.ApplyResult(result);
+                if (executionImageDocument != null)
+                {
+                    executionImageDocument.ResultState = result.Status.ToString().ToUpperInvariant();
+                    executionImageDocument.ResultMessage = node.NodeName + "：" + result.Message;
+                    executionImageDocument.CycleTime = result.CostMs.ToString("0.0 ms", CultureInfo.InvariantCulture);
+                }
+                await YieldForUiRenderAsync();
                 RecordRuntimeNodeState(node, result, context);
                 AddLog(result.Status.ToString().ToUpperInvariant(), node.NodeName + "：" + result.Message);
                 if (result.Status == NodeRunStatus.Ng) { finalOk = false; hasNg = true; }
-                if (result.Status == NodeRunStatus.Error)
+                if (result.Status == NodeRunStatus.Error || result.Status == NodeRunStatus.Timeout)
                 {
                     finalOk = false; hasError = true;
-                    if (string.Equals(node.OnError, "StopFlow", StringComparison.OrdinalIgnoreCase)) break;
+                    if (string.Equals(node.OnError, "StopFlow", StringComparison.OrdinalIgnoreCase))
+                    {
+                        for (var skippedIndex = i + 1; skippedIndex <= end; skippedIndex++)
+                        {
+                            var notRun = new NodeRunResult { Status = NodeRunStatus.Skipped, Message = "因上游节点失败未执行" };
+                            FlowSteps[skippedIndex].ApplyResult(notRun);
+                            RecordRuntimeNodeState(FlowSteps[skippedIndex], notRun, context);
+                        }
+                        break;
+                    }
                 }
             }
             total.Stop(); ResultState = finalOk ? "OK" : "NG";
@@ -2776,6 +3631,14 @@ namespace VisionFlowStudio.App
                 context.Set(prefix + ".CostMs", result.CostMs);
             }
         }
+
+        private static async Task YieldForUiRenderAsync()
+        {
+            var dispatcher = System.Windows.Application.Current == null ? null : System.Windows.Application.Current.Dispatcher;
+            if (dispatcher == null || !dispatcher.CheckAccess()) return;
+            await Dispatcher.Yield(DispatcherPriority.Render);
+        }
+
         private async Task<NodeRunResult> ExecuteNodeAsync(FlowNodeViewModel node, VisionContext context, CancellationToken token, ImageViewDocumentViewModel imageDocument)
         {
             var watch = Stopwatch.StartNew();
@@ -2787,7 +3650,11 @@ namespace VisionFlowStudio.App
                 {
                     case "CameraGrabNode":
                     {
-                        if (imageDocument != null) imageDocument.Detections = new List<DefectDetection>();
+                        if (imageDocument != null)
+                        {
+                            imageDocument.Detections = new List<DefectDetection>();
+                            imageDocument.Overlays = new List<VisionOverlay>();
+                        }
                         var camera = ResolveCameraDefinition(node, context.StationName);
                         SyncCameraNodeParameters(node, camera);
                         var vendor = camera.Vendor;
@@ -2814,16 +3681,23 @@ namespace VisionFlowStudio.App
                         if (lightChannels.Count > 0 && lightController == null)
                             throw new InvalidOperationException("已配置光源通道，但当前工站没有已启用的光源控制器。");
                         CameraFrameData frame;
-                        if (lightChannels.Count == 0)
+                        try
                         {
-                            frame = provider.Acquire(captureTimeout);
+                            if (lightChannels.Count == 0)
+                            {
+                                frame = provider.Acquire(captureTimeout);
+                            }
+                            else
+                            {
+                                var warmupMs = node.GetInt("LightWarmupMs", camera.LightWarmupMs);
+                                var turnOffAfter = node.GetBool("TurnLightOffAfterGrab", camera.TurnLightOffAfterGrab);
+                                node.Message = string.Format("{0} 批量点亮 {1} 路光源，等待 {2} ms 后采图", lightController.Name, lightChannels.Count, warmupMs);
+                                frame = await _lights.RunIlluminatedAsync(lightController, lightChannels, warmupMs, turnOffAfter, () => provider.Acquire(captureTimeout), token);
+                            }
                         }
-                        else
+                        finally
                         {
-                            var warmupMs = node.GetInt("LightWarmupMs", camera.LightWarmupMs);
-                            var turnOffAfter = node.GetBool("TurnLightOffAfterGrab", camera.TurnLightOffAfterGrab);
-                            node.Message = string.Format("{0} 批量点亮 {1} 路光源，等待 {2} ms 后采图", lightController.Name, lightChannels.Count, warmupMs);
-                            frame = await _lights.RunIlluminatedAsync(lightController, lightChannels, warmupMs, turnOffAfter, () => provider.Acquire(captureTimeout), token);
+                            StopIdleCameraAcquisition(provider);
                         }
                         var frameFingerprint = ComputeFrameFingerprint(frame);
                         var bitmap = BitmapSource.Create(frame.Width, frame.Height, 96, 96, PixelFormats.Bgr24, null, frame.BgrPixels, frame.Stride);
@@ -2869,6 +3743,20 @@ namespace VisionFlowStudio.App
                         result = Ok("写入 " + key + " = " + value);
                         result.Outputs[key] = outputValue;
                         break;
+                    case "SaveImageNode":
+                    {
+                        string saveSource;
+                        var saveBitmap = ResolveSaveImageSource(node, context, ImagePath, out saveSource);
+                        if (saveBitmap == null)
+                            throw new InvalidOperationException("没有找到可保存的图像。请先执行采图/视觉节点，或将 ImageSourceKey 指向有效的图像数据。");
+                        var savedImagePath = SaveFlowImage(saveBitmap, node.Get("Folder", "RunData\\Images"), node.Get("Format", "bmp"), node.NodeName);
+                        PublishFlowImage(savedImagePath, imageDocument);
+                        result = Ok("图像已保存：" + savedImagePath);
+                        result.Outputs["SavedImagePath"] = savedImagePath;
+                        result.Outputs["ImagePath"] = savedImagePath;
+                        result.Outputs["ImageSource"] = saveSource;
+                        break;
+                    }
                     case "LimitJudgeNode":
                         var inputKey = node.Get("InputKey", "Value");
                         var input = context.Get<double>(inputKey, 0);
@@ -2877,7 +3765,9 @@ namespace VisionFlowStudio.App
                         result = new NodeRunResult { Status = input >= min && input <= max ? NodeRunStatus.Ok : NodeRunStatus.Ng, Message = string.Format("{0}={1:0.###}，规格 [{2}, {3}]", inputKey, input, min, max) };
                         break;
                     case "VisionMasterProcedureNode":
-                        var vmImage = ResolveImagePath(node, context, ImagePath);
+                        FolderImageSelection vmFolderSelection;
+                        var vmImage = ResolveVisualImagePath(node, context, ImagePath, out vmFolderSelection);
+                        if (!string.IsNullOrWhiteSpace(vmImage)) context.Set("ImagePath", vmImage);
                         PublishFlowImage(vmImage, imageDocument);
                         result = _visionMaster.Run(new VisionMasterRunConfig
                         {
@@ -2885,9 +3775,12 @@ namespace VisionFlowStudio.App
                             ProcedureName = node.Get("ProcedureName", SelectedProcedure), ImagePath = vmImage,
                             ImageInputName = node.Get("ImageInputName", ImageInputName), OkOutputName = node.Get("OkOutputName", OkOutputName)
                         }, context);
+                        AddVisualImageOutputs(result, vmImage, vmFolderSelection);
                         break;
                     case "VisionProToolBlockNode":
-                        var vpImage = ResolveImagePath(node, context, ImagePath);
+                        FolderImageSelection vpFolderSelection;
+                        var vpImage = ResolveVisualImagePath(node, context, ImagePath, out vpFolderSelection);
+                        if (!string.IsNullOrWhiteSpace(vpImage)) context.Set("ImagePath", vpImage);
                         PublishFlowImage(vpImage, imageDocument);
                         result = _visionPro.Run(new VisionProRunConfig
                         {
@@ -2896,9 +3789,12 @@ namespace VisionFlowStudio.App
                             ImageInputName = node.Get("ImageInputName", VisionProImageInputName),
                             OkOutputName = node.Get("OkOutputName", VisionProOkOutputName)
                         }, context);
+                        AddVisualImageOutputs(result, vpImage, vpFolderSelection);
                         break;
                     case "HalconProcedureNode":
-                        var haImage = ResolveImagePath(node, context, ImagePath);
+                        FolderImageSelection haFolderSelection;
+                        var haImage = ResolveVisualImagePath(node, context, ImagePath, out haFolderSelection);
+                        if (!string.IsNullOrWhiteSpace(haImage)) context.Set("ImagePath", haImage);
                         PublishFlowImage(haImage, imageDocument);
                         var halconConfig = new HalconRunConfig
                         {
@@ -2910,6 +3806,7 @@ namespace VisionFlowStudio.App
                         foreach (var parameter in node.Parameters.Where(p => p.Key != null && p.Key.StartsWith("Input.", StringComparison.OrdinalIgnoreCase)))
                             halconConfig.ControlInputs[parameter.Key.Substring(6)] = parameter.Value;
                         result = _halcon.Run(halconConfig, context);
+                        AddVisualImageOutputs(result, haImage, haFolderSelection);
                         break;
                     case "YoloDetectionNode":
                     case "YoloSegmentationNode":
@@ -2948,6 +3845,7 @@ namespace VisionFlowStudio.App
                                 yoloImagePath = node.Get("ImagePath", ImagePath);
                             }
                         }
+                        if (!string.IsNullOrWhiteSpace(yoloImagePath)) context.Set("ImagePath", yoloImagePath);
                         if (!string.IsNullOrWhiteSpace(yoloImagePath) && File.Exists(yoloImagePath)) PublishFlowImage(yoloImagePath, imageDocument);
                         if (imageDocument != null)
                         {
@@ -3040,13 +3938,35 @@ namespace VisionFlowStudio.App
                 }
                 watch.Stop();
                 if (result.CostMs <= 0) result.CostMs = watch.Elapsed.TotalMilliseconds;
+                var flowPreviewPublished = false;
                 foreach (var output in result.Outputs)
                 {
                     context.Set(output.Key, output.Value); context.Set(node.NodeId + "." + output.Key, output.Value); context.Set(node.NodeName + "." + output.Key, output.Value);
                     AddDataSourceChoice(node, output.Key);
                     PublishRuntimeNodeImage(node, output.Key, output.Value, result);
+                    if (!flowPreviewPublished && imageDocument != null &&
+                        !string.Equals(node.NodeType, "CameraGrabNode", StringComparison.OrdinalIgnoreCase) &&
+                        IsRuntimeImageCandidate(output.Value))
+                    {
+                        var preview = ToRuntimeBitmapSource(output.Value);
+                        if (preview != null)
+                        {
+                            if (!IsYoloNodeType(node.NodeType))
+                            {
+                                imageDocument.Detections = new List<DefectDetection>();
+                                imageDocument.Overlays = new List<VisionOverlay>();
+                            }
+                            SetImageDocumentSource(imageDocument, preview);
+                            flowPreviewPublished = true;
+                        }
+                    }
                 }
                 return result;
+            }
+            catch (OperationCanceledException)
+            {
+                watch.Stop();
+                throw;
             }
             catch (Exception ex)
             {
@@ -3056,6 +3976,13 @@ namespace VisionFlowStudio.App
         }
 
         private static NodeRunResult Ok(string message) { return new NodeRunResult { Status = NodeRunStatus.Ok, Message = message }; }
+        private static void ResetNodeForRun(FlowNodeViewModel node)
+        {
+            if (node == null) return;
+            node.Status = "Idle";
+            node.Message = string.Empty;
+            node.Cost = "--";
+        }
         private static bool ShouldRunNode(FlowNodeViewModel node, VisionContext context, out string reason)
         {
             reason = string.Empty;
@@ -3128,18 +4055,58 @@ namespace VisionFlowStudio.App
             if (string.IsNullOrWhiteSpace(sourceKey)) return string.Empty;
             return string.Join(".", sourceKey.Split('.').Select(x => x.Trim().Trim('%')));
         }
-        private static string ResolveImagePath(FlowNodeViewModel node, VisionContext context, string fallback)
+        private string ResolveImagePath(FlowNodeViewModel node, VisionContext context, string fallback)
         {
             // During a complete flow run the explicitly selected upstream image wins.
             // A node-local test image remains a fallback so the visual node can still be
             // debugged independently when no camera node has run in the current context.
-            var sourceKey = node.Get("ImageSourceKey", "CameraImagePath");
+            var sourceKey = NormalizeDataSourceKey(node.Get("ImageSourceKey", "CameraImagePath"));
             var routed = context.Get<string>(sourceKey, string.Empty);
             if (!string.IsNullOrWhiteSpace(routed)) return routed;
+            var separator = sourceKey.LastIndexOf('.');
+            if (separator > 0 && separator < sourceKey.Length - 1)
+            {
+                var owner = sourceKey.Substring(0, separator);
+                var output = sourceKey.Substring(separator + 1);
+                var visualIndex = FlowSteps.IndexOf(node);
+                var camera = FlowSteps
+                    .Where(x => string.Equals(x.NodeType, "CameraGrabNode", StringComparison.OrdinalIgnoreCase) &&
+                        (visualIndex < 0 || FlowSteps.IndexOf(x) < visualIndex) &&
+                        (string.Equals(x.NodeName, owner, StringComparison.OrdinalIgnoreCase) || string.Equals(x.NodeId, owner, StringComparison.OrdinalIgnoreCase)) &&
+                        string.Equals(x.Get("OutputPathKey", "CameraImagePath"), output, StringComparison.OrdinalIgnoreCase))
+                    .LastOrDefault();
+                var captured = camera == null ? string.Empty : camera.Get("LastImagePath", string.Empty);
+                if (!string.IsNullOrWhiteSpace(captured)) return captured;
+            }
             var direct = node.Get("ImagePath", string.Empty);
             if (!string.IsNullOrWhiteSpace(direct)) return direct;
             if (!string.IsNullOrWhiteSpace(fallback)) return fallback;
             return context.Get<string>("ImagePath", string.Empty);
+        }
+        private string ResolveVisualImagePath(FlowNodeViewModel node, VisionContext context, string fallback, out FolderImageSelection selection)
+        {
+            selection = null;
+            if (!string.Equals(node.Get("ImageInputMode", "SingleFile"), "FolderSequence", StringComparison.OrdinalIgnoreCase))
+                return ResolveImagePath(node, context, fallback);
+
+            ImageFolderSequenceReader sequence;
+            if (!_visualFolderSequences.TryGetValue(node.NodeId, out sequence))
+            {
+                sequence = new ImageFolderSequenceReader();
+                _visualFolderSequences[node.NodeId] = sequence;
+            }
+            selection = sequence.Next(node.Get("ImageFolder", string.Empty), node.GetBool("IncludeSubfolders", false),
+                node.GetBool("LoopFolder", true), node.Get("FolderSort", "NameAscending"));
+            return selection.Path;
+        }
+        private static void AddVisualImageOutputs(NodeRunResult result, string imagePath, FolderImageSelection selection)
+        {
+            if (result == null) return;
+            result.Outputs["InputImagePath"] = imagePath ?? string.Empty;
+            if (selection == null) return;
+            result.Outputs["SequenceIndex"] = selection.Index;
+            result.Outputs["SequenceTotal"] = selection.Total;
+            result.Message = (result.Message ?? string.Empty) + string.Format("（文件夹 {0}/{1}：{2}）", selection.Index, selection.Total, Path.GetFileName(selection.Path));
         }
         private static bool CameraDeviceMatches(CameraDeviceInfo device, string requestedDeviceId)
         {
@@ -3177,6 +4144,64 @@ namespace VisionFlowStudio.App
             var path = Path.Combine(folder, string.Format("{0}_{1:yyyyMMdd_HHmmss_fff}.bmp", vendor, DateTime.Now));
             var encoder = new BmpBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(source)); using (var stream = File.Create(path)) encoder.Save(stream); return path;
         }
+        private static BitmapSource ResolveSaveImageSource(FlowNodeViewModel node, VisionContext context, string fallbackPath, out string sourceDescription)
+        {
+            sourceDescription = string.Empty;
+            var configuredKey = node.Get("ImageSourceKey", "ImagePath");
+            var keys = new[] { configuredKey, "ImagePath", "CameraImage", "CameraFrame", "CameraImagePath" }
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+            foreach (var key in keys)
+            {
+                var value = context.GetValue(key);
+                var bitmap = ToRuntimeBitmapSource(value);
+                if (bitmap == null) continue;
+                sourceDescription = key;
+                return bitmap;
+            }
+            var fallbackBitmap = ToRuntimeBitmapSource(fallbackPath);
+            if (fallbackBitmap != null)
+            {
+                sourceDescription = Path.GetFullPath(fallbackPath);
+                return fallbackBitmap;
+            }
+            return null;
+        }
+        private static string SaveFlowImage(BitmapSource source, string configuredFolder, string configuredFormat, string nodeName)
+        {
+            if (source == null) throw new InvalidOperationException("没有可保存的图像数据。");
+            var folderValue = string.IsNullOrWhiteSpace(configuredFolder) ? "RunData\\Images" : Environment.ExpandEnvironmentVariables(configuredFolder.Trim());
+            var folder = Path.IsPathRooted(folderValue)
+                ? Path.GetFullPath(folderValue)
+                : Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, folderValue));
+            Directory.CreateDirectory(folder);
+
+            var format = (configuredFormat ?? "bmp").Trim().TrimStart('.').ToLowerInvariant();
+            BitmapEncoder encoder;
+            string extension;
+            switch (format)
+            {
+                case "png": encoder = new PngBitmapEncoder(); extension = "png"; break;
+                case "jpg":
+                case "jpeg": encoder = new JpegBitmapEncoder { QualityLevel = 95 }; extension = "jpg"; break;
+                case "tif":
+                case "tiff": encoder = new TiffBitmapEncoder(); extension = "tif"; break;
+                case "bmp": encoder = new BmpBitmapEncoder(); extension = "bmp"; break;
+                default: throw new InvalidOperationException("不支持的图像格式：" + configuredFormat + "。可选 bmp、png、jpg、jpeg、tif、tiff。");
+            }
+
+            var safeName = string.IsNullOrWhiteSpace(nodeName) ? "Image" : nodeName.Trim();
+            foreach (var invalid in Path.GetInvalidFileNameChars()) safeName = safeName.Replace(invalid, '_');
+            if (string.IsNullOrWhiteSpace(safeName)) safeName = "Image";
+            var stem = string.Format("{0}_{1:yyyyMMdd_HHmmss_fff}", safeName, DateTime.Now);
+            var path = Path.Combine(folder, stem + "." + extension);
+            var suffix = 1;
+            while (File.Exists(path)) path = Path.Combine(folder, stem + "_" + suffix++ + "." + extension);
+
+            encoder.Frames.Add(BitmapFrame.Create(source));
+            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) encoder.Save(stream);
+            return path;
+        }
         private void Stop() { if (_runCancellation != null) _runCancellation.Cancel(); }
 
         private bool CanUseVisionMaster() { return !IsBusy && !string.IsNullOrWhiteSpace(SolutionPath); }
@@ -3206,7 +4231,7 @@ namespace VisionFlowStudio.App
 
         private async Task RunFlowNodeStandaloneAsync(FlowNodeViewModel node)
         {
-            IsBusy = true; RunState = "节点调试中"; await Task.Delay(1);
+            IsBusy = true; RunState = "节点调试中"; ResetNodeForRun(node); node.Status = "Running"; await Task.Delay(1);
             try
             {
                 var imageDocument = GetActiveFlowImageDocument();
@@ -3245,6 +4270,13 @@ namespace VisionFlowStudio.App
             if (node.NodeType == "VisionMasterProcedureNode" || node.NodeType == "VisionProToolBlockNode" || node.NodeType == "HalconProcedureNode")
             {
                 _selectedImageSourceKey = node.Get("ImageSourceKey", "CameraImagePath"); OnPropertyChanged("SelectedImageSourceKey");
+                _visualImageInputMode = node.Get("ImageInputMode", "SingleFile");
+                _visualImageFolder = node.Get("ImageFolder", string.Empty);
+                _visualIncludeSubfolders = node.GetBool("IncludeSubfolders", false);
+                _visualLoopFolder = node.GetBool("LoopFolder", true);
+                _visualFolderSort = node.Get("FolderSort", "NameAscending");
+                OnPropertyChanged("VisualImageInputMode"); OnPropertyChanged("VisualImageFolder");
+                OnPropertyChanged("VisualIncludeSubfolders"); OnPropertyChanged("VisualLoopFolder"); OnPropertyChanged("VisualFolderSort");
             }
             else if (node.NodeType == "CommunicationWriteNode")
             {
@@ -3253,7 +4285,10 @@ namespace VisionFlowStudio.App
                 OnPropertyChanged("CommunicationChannel"); OnPropertyChanged("CommunicationAddress"); OnPropertyChanged("CommunicationSourceKey"); OnPropertyChanged("CommunicationDataType");
                 LoadCommunicationWrites(node);
             }
-            _imagePath = node.Get("LastImagePath", node.Get("ImagePath", _imagePath)); OnPropertyChanged("ImagePath"); LoadPreview(_imagePath);
+            // Selecting a node only hydrates its editor fields. It must never replace
+            // the live flow result with that node's offline test image. A test image
+            // is previewed only when the user explicitly changes/browses ImagePath.
+            _imagePath = node.Get("LastImagePath", node.Get("ImagePath", _imagePath)); OnPropertyChanged("ImagePath");
         }
 
         public void AddCommunicationWrite()
@@ -3590,6 +4625,19 @@ namespace VisionFlowStudio.App
             while (target.Count > desired.Count) target.RemoveAt(target.Count - 1);
         }
 
+        private static void EnsureNodeEditorDefaults(FlowNodeViewModel node)
+        {
+            if (node == null) return;
+            var definition = NodeCatalog.All.FirstOrDefault(x => string.Equals(x.NodeType, node.NodeType, StringComparison.OrdinalIgnoreCase));
+            if (definition == null) return;
+            foreach (var item in definition.DefaultParameters)
+            {
+                if (item == null || string.IsNullOrWhiteSpace(item.Key) ||
+                    node.Parameters.Any(x => string.Equals(x.Key, item.Key, StringComparison.OrdinalIgnoreCase))) continue;
+                node.SetParameter(item.Key, item.Value ?? string.Empty);
+            }
+        }
+
         private void PublishRuntimeNodeImage(FlowNodeViewModel node, string outputName, object value, NodeRunResult result)
         {
             if (node == null || string.IsNullOrWhiteSpace(outputName)) return;
@@ -3924,7 +4972,13 @@ namespace VisionFlowStudio.App
                 catch { }
             }
         }
-        private void AddLog(string level, string message) { Logs.Insert(0, new LogEntryViewModel { Time = DateTime.Now.ToString("HH:mm:ss.fff"), Level = level, Message = message }); while (Logs.Count > 300) Logs.RemoveAt(Logs.Count - 1); }
+        private void AddLog(string level, string message)
+        {
+            var timestamp = DateTime.Now;
+            Logs.Insert(0, new LogEntryViewModel { Time = timestamp.ToString("HH:mm:ss.fff"), Level = level, Message = message });
+            while (Logs.Count > 300) Logs.RemoveAt(Logs.Count - 1);
+            RuntimeLogStore.Append(timestamp, level, message);
+        }
         private void OnLanguageChanged(object sender, EventArgs e)
         {
             foreach (var node in FlowSteps) node.RefreshLocalization();
@@ -3937,6 +4991,11 @@ namespace VisionFlowStudio.App
             OnPropertyChanged("PlatformMessageDisplay");
             OnPropertyChanged("RunStateDisplay");
             OnPropertyChanged("ResultMessageDisplay");
+            OnPropertyChanged("TriggerAddressLabel");
+            OnPropertyChanged("TriggerDataTypeLabel");
+            OnPropertyChanged("TriggerExpectedValueLabel");
+            OnPropertyChanged("TriggerHelpText");
+            OnPropertyChanged("ProjectModeTriggerStatusDisplay");
         }
         private void PublishFlowImage(string path, ImageViewDocumentViewModel imageDocument)
         {
@@ -3986,6 +5045,21 @@ namespace VisionFlowStudio.App
             if (_yoloFolderSequences.TryGetValue(node.NodeId, out sequence)) sequence.Reset();
             AddLog("INFO", "YOLO 文件夹图像序列已重置，下次从第一张开始。");
         }
+        public void ResetVisualFolderSequence(FlowNodeViewModel node)
+        {
+            if (!IsClassicVisualNode(node)) return;
+            ImageFolderSequenceReader sequence;
+            if (_visualFolderSequences.TryGetValue(node.NodeId, out sequence)) sequence.Reset();
+            AddLog("INFO", "视觉平台文件夹图像序列已重置，下次从第一张开始。");
+        }
+
+        private static bool IsClassicVisualNode(FlowNodeViewModel node)
+        {
+            if (node == null) return false;
+            return string.Equals(node.NodeType, "VisionMasterProcedureNode", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(node.NodeType, "VisionProToolBlockNode", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(node.NodeType, "HalconProcedureNode", StringComparison.OrdinalIgnoreCase);
+        }
 
         public static bool IsYoloNodeType(string nodeType)
         {
@@ -4033,21 +5107,41 @@ namespace VisionFlowStudio.App
         public FlowNodeViewModel(FlowNodeConfig config)
         {
             NodeId = config.NodeId; _nodeName = config.NodeName; _nodeType = config.NodeType; _category = config.Category; _platform = config.Platform;
-            _enabled = config.Enabled; _timeoutMs = config.TimeoutMs; _onError = config.OnError; Parameters = new ObservableCollection<NodeParameterViewModel>((config.Parameters ?? new List<NodeParameter>()).ToArray().Select(p => new NodeParameterViewModel { Key = p.Key, Value = p.Value }));
+            _enabled = config.Enabled; _timeoutMs = config.TimeoutMs; _onError = config.OnError;
+            Parameters = new ObservableCollection<NodeParameterViewModel>((config.Parameters ?? new List<NodeParameter>()).ToArray().Select(p => new NodeParameterViewModel(config.NodeType, p.Key, p.Value)));
+            Parameters.CollectionChanged += Parameters_CollectionChanged;
         }
         public string NodeId { get; private set; }
         public int Order { get { return _order; } set { Set(ref _order, value); } }
         public string NodeName { get { return _nodeName; } set { if (Set(ref _nodeName, value)) OnPropertyChanged("DisplayNodeName"); } }
         public string DisplayNodeName { get { return LocalizationService.TDynamic(NodeName); } set { NodeName = LocalizationService.ToCanonical(value); } }
-        public string NodeType { get { return _nodeType; } set { if (Set(ref _nodeType, value)) Platform = value == "VisionMasterProcedureNode" ? "VisionMaster" : value == "VisionProToolBlockNode" ? "VisionPro" : value == "HalconProcedureNode" ? "HALCON" : MainViewModel.IsYoloNodeType(value) ? "DeepLearning" : value == "CameraGrabNode" ? "Camera" : value == "CommunicationWriteNode" ? "Communication" : value == "CSharpScriptNode" ? "CSharp" : "Common"; } }
+        public string NodeType
+        {
+            get { return _nodeType; }
+            set
+            {
+                if (!Set(ref _nodeType, value)) return;
+                OnPropertyChanged("DisplayNodeType");
+                foreach (var parameter in Parameters) parameter.SetNodeType(value);
+                Platform = value == "VisionMasterProcedureNode" ? "VisionMaster" : value == "VisionProToolBlockNode" ? "VisionPro" : value == "HalconProcedureNode" ? "HALCON" : MainViewModel.IsYoloNodeType(value) ? "DeepLearning" : value == "CameraGrabNode" ? "Camera" : value == "CommunicationWriteNode" ? "Communication" : value == "CSharpScriptNode" ? "CSharp" : "Common";
+            }
+        }
+        public string DisplayNodeType
+        {
+            get
+            {
+                var definition = NodeCatalog.All.FirstOrDefault(x => string.Equals(x.NodeType, NodeType, StringComparison.OrdinalIgnoreCase));
+                return definition == null ? (NodeType ?? string.Empty) : definition.LocalizedDisplayName;
+            }
+        }
         public string Category { get { return _category; } set { if (Set(ref _category, value)) OnPropertyChanged("DisplayCategory"); } }
         public string DisplayCategory { get { return LocalizationService.TDynamic(Category); } set { Category = LocalizationService.ToCanonical(value); } }
         public string Platform { get { return _platform; } set { Set(ref _platform, value); } }
-        public bool Enabled { get { return _enabled; } set { Set(ref _enabled, value); } }
+        public bool Enabled { get { return _enabled; } set { if (Set(ref _enabled, value)) OnPropertyChanged("DisplayStatus"); } }
         public int TimeoutMs { get { return _timeoutMs; } set { Set(ref _timeoutMs, value); } }
         public string OnError { get { return _onError; } set { Set(ref _onError, value); } }
         public string Status { get { return _status; } set { if (Set(ref _status, value)) OnPropertyChanged("DisplayStatus"); } }
-        public string DisplayStatus { get { return LocalizationService.TDynamic(Status); } }
+        public string DisplayStatus { get { return LocalizationService.TDynamic(GetCanonicalStatusText(Status, Enabled)); } }
         public string Message { get { return _message; } set { if (Set(ref _message, value)) OnPropertyChanged("DisplayMessage"); } }
         public string DisplayMessage { get { return LocalizationService.TDynamic(Message); } }
         public string Cost { get { return _cost; } set { Set(ref _cost, value); } }
@@ -4090,7 +5184,7 @@ namespace VisionFlowStudio.App
         public void SetParameter(string key, string value)
         {
             var p = Parameters.FirstOrDefault(x => string.Equals(x.Key, key, StringComparison.OrdinalIgnoreCase));
-            if (p == null) Parameters.Add(new NodeParameterViewModel { Key = key, Value = value });
+            if (p == null) Parameters.Add(new NodeParameterViewModel(NodeType, key, value));
             else p.Value = value;
             if (string.Equals(key, "CameraName", StringComparison.OrdinalIgnoreCase)) OnPropertyChanged("CameraName");
             else if (string.Equals(key, "InputKey", StringComparison.OrdinalIgnoreCase)) OnPropertyChanged("LimitJudgeInputKey");
@@ -4125,22 +5219,126 @@ namespace VisionFlowStudio.App
             else if (string.Equals(key, "ExecutionProvider", StringComparison.OrdinalIgnoreCase)) OnPropertyChanged("YoloExecutionProvider");
         }
         public void ApplyResult(NodeRunResult r) { Status = r.Status.ToString(); Message = r.Message; Cost = r.CostMs > 0 ? r.CostMs.ToString("0.0 ms") : "--"; }
+        private static string GetCanonicalStatusText(string status, bool enabled)
+        {
+            if (string.Equals(status, "Running", StringComparison.OrdinalIgnoreCase)) return "运行中";
+            if (string.Equals(status, "Ok", StringComparison.OrdinalIgnoreCase)) return "成功";
+            if (string.Equals(status, "Ng", StringComparison.OrdinalIgnoreCase)) return "检测不合格";
+            if (string.Equals(status, "Error", StringComparison.OrdinalIgnoreCase)) return "失败";
+            if (string.Equals(status, "Timeout", StringComparison.OrdinalIgnoreCase)) return "超时";
+            if (string.Equals(status, "Skipped", StringComparison.OrdinalIgnoreCase)) return enabled ? "已跳过" : "已禁用";
+            return "未运行";
+        }
         public void RefreshLocalization()
         {
-            OnPropertyChanged("DisplayNodeName"); OnPropertyChanged("DisplayCategory");
+            OnPropertyChanged("DisplayNodeName"); OnPropertyChanged("DisplayNodeType"); OnPropertyChanged("DisplayCategory");
             OnPropertyChanged("DisplayStatus"); OnPropertyChanged("DisplayMessage");
             foreach (var parameter in Parameters) parameter.RefreshLocalization();
         }
         public FlowNodeConfig ToConfig() { var c = new FlowNodeConfig { NodeId = NodeId, NodeName = NodeName, NodeType = NodeType, Category = Category, Platform = Platform, Enabled = Enabled, TimeoutMs = TimeoutMs, OnError = OnError }; foreach (var p in Parameters.ToArray().Where(x => !string.IsNullOrWhiteSpace(x.Key))) c.Parameters.Add(new NodeParameter { Key = p.Key, Value = p.Value ?? string.Empty }); return c; }
         public static FlowNodeViewModel Create(string name, string type, string category, string platform, params string[] pairs) { var c = new FlowNodeConfig { NodeName = name, NodeType = type, Category = category, Platform = platform }; if (type == "CameraGrabNode") c.TimeoutMs = 30000; for (var i = 0; i + 1 < pairs.Length; i += 2) c.Parameters.Add(new NodeParameter { Key = pairs[i], Value = pairs[i + 1] }); return new FlowNodeViewModel(c); }
+        private void Parameters_CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
+        {
+            if (e.NewItems == null) return;
+            foreach (var item in e.NewItems.OfType<NodeParameterViewModel>()) item.SetNodeType(NodeType);
+        }
     }
 
     public sealed class NodeParameterViewModel : ObservableObject
     {
-        private string _key; private string _value;
-        public string Key { get { return _key; } set { Set(ref _key, value); } }
-        public string Value { get { return _value; } set { if (Set(ref _value, value)) OnPropertyChanged("DisplayValue"); } }
+        private string _nodeType; private string _key; private string _value;
+        private NodeParameterEditorDefinition _editor = NodeCatalog.ResolveParameterEditor(string.Empty, string.Empty);
+        private NodeParameterEditorDefinition _editorOverride;
+        public NodeParameterViewModel() { }
+        public NodeParameterViewModel(string nodeType, string key, string value)
+        {
+            _nodeType = nodeType ?? string.Empty; _key = key ?? string.Empty; _value = value ?? string.Empty; RefreshEditor();
+        }
+        public string Key
+        {
+            get { return _key; }
+            set
+            {
+                if (!Set(ref _key, value)) return;
+                RefreshEditor();
+                OnPropertyChanged("IsFolderPathParameter");
+                OnPropertyChanged("IsFilePathParameter");
+                OnPropertyChanged("SupportsPathBrowse");
+                OnPropertyChanged("IsPasswordParameter");
+            }
+        }
+        public string NodeType { get { return _nodeType; } }
+        public bool IsFolderPathParameter
+        {
+            get
+            {
+                var key = Key ?? string.Empty;
+                return string.Equals(key, "Folder", StringComparison.OrdinalIgnoreCase) ||
+                    key.EndsWith("Folder", StringComparison.OrdinalIgnoreCase) ||
+                    key.EndsWith("Directory", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        public bool IsFilePathParameter
+        {
+            get
+            {
+                if (IsFolderPathParameter) return false;
+                var key = Key ?? string.Empty;
+                return key.EndsWith("Path", StringComparison.OrdinalIgnoreCase) ||
+                    key.EndsWith("File", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        public bool SupportsPathBrowse { get { return IsFolderPathParameter || IsFilePathParameter; } }
+        public bool IsPasswordParameter
+        {
+            get { return (Key ?? string.Empty).IndexOf("Password", StringComparison.OrdinalIgnoreCase) >= 0; }
+        }
+        public string Value
+        {
+            get { return _value; }
+            set
+            {
+                if (!Set(ref _value, value ?? string.Empty)) return;
+                OnPropertyChanged("DisplayValue"); OnPropertyChanged("BooleanValue");
+                if (EditorKind == NodeParameterEditorKind.Enum) OnPropertyChanged("EnumOptions");
+            }
+        }
         public string DisplayValue { get { return LocalizationService.TDynamic(Value); } set { Value = LocalizationService.ToCanonical(value); } }
+        public NodeParameterEditorKind EditorKind { get { return _editor.Kind; } }
+        public IReadOnlyList<string> EnumOptions
+        {
+            get
+            {
+                if (_editor.Kind != NodeParameterEditorKind.Enum || string.IsNullOrWhiteSpace(Value) ||
+                    _editor.Options.Any(x => string.Equals(x, Value, StringComparison.OrdinalIgnoreCase))) return _editor.Options;
+                return new ReadOnlyCollection<string>(new[] { Value }.Concat(_editor.Options).ToList());
+            }
+        }
+        public bool AllowCustomEnumValue { get { return _editor.AllowCustomValue; } }
+        public bool BooleanValue
+        {
+            get { bool parsed; return bool.TryParse(Value, out parsed) && parsed; }
+            set { Value = value ? "True" : "False"; }
+        }
+        public void SetNodeType(string nodeType)
+        {
+            var next = nodeType ?? string.Empty;
+            if (string.Equals(_nodeType, next, StringComparison.OrdinalIgnoreCase)) return;
+            _nodeType = next; RefreshEditor();
+        }
+        public void SetEditorDefinitionOverride(NodeParameterEditorDefinition definition)
+        {
+            if (ReferenceEquals(_editorOverride, definition)) return;
+            _editorOverride = definition;
+            RefreshEditor();
+        }
+        private void RefreshEditor()
+        {
+            var next = _editorOverride ?? NodeCatalog.ResolveParameterEditor(_nodeType, Key);
+            if (ReferenceEquals(_editor, next)) return;
+            _editor = next;
+            OnPropertyChanged("EditorKind"); OnPropertyChanged("EnumOptions"); OnPropertyChanged("AllowCustomEnumValue"); OnPropertyChanged("BooleanValue");
+        }
         public void RefreshLocalization() { OnPropertyChanged("DisplayValue"); }
     }
     public sealed class CommunicationWriteItemViewModel : ObservableObject

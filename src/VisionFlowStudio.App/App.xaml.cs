@@ -33,6 +33,9 @@ namespace VisionFlowStudio.App
         {
             base.OnStartup(e);
 
+            DispatcherUnhandledException += App_DispatcherUnhandledException;
+            AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
+            RuntimeLogStore.Append("APP", "VisionFlow Studio 启动。");
             EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
                 new RoutedEventHandler(ApplyApplicationIcon));
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -96,15 +99,30 @@ namespace VisionFlowStudio.App
                 if (!string.IsNullOrWhiteSpace(autoLoadError))
                 {
                     var message = autoLoadError;
+                    viewModel.ReportApplicationLog("ERROR", "自动加载方案失败：" + message);
                     window.Dispatcher.BeginInvoke(new Action(delegate { MessageBox.Show(window, message, "自动加载方案失败", MessageBoxButton.OK, MessageBoxImage.Warning); }), DispatcherPriority.ApplicationIdle);
                 }
             }
             catch (Exception ex)
             {
                 splash.CloseAfterMinimumDelay(250);
+                RuntimeLogStore.Append("FATAL", "软件初始化失败：" + ex);
+                RuntimeLogStore.Flush(TimeSpan.FromSeconds(1));
                 MessageBox.Show("软件初始化失败：" + ex.Message, "VisionFlow Studio", MessageBoxButton.OK, MessageBoxImage.Error);
                 Shutdown(-1);
             }
+        }
+
+        private static void App_DispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+        {
+            RuntimeLogStore.Append("FATAL", "未处理的界面异常：" + e.Exception);
+            RuntimeLogStore.Flush(TimeSpan.FromSeconds(1));
+        }
+
+        private static void CurrentDomain_UnhandledException(object sender, UnhandledExceptionEventArgs e)
+        {
+            RuntimeLogStore.Append("FATAL", "未处理的应用异常：" + Convert.ToString(e.ExceptionObject));
+            RuntimeLogStore.Flush(TimeSpan.FromSeconds(1));
         }
 
         private static ImageSource LoadApplicationIcon()
@@ -252,6 +270,8 @@ namespace VisionFlowStudio.App
             try { if (_visionPro != null) _visionPro.Dispose(); } catch { }
             try { if (_halcon != null) _halcon.Dispose(); } catch { }
             try { if (_deepLearning != null) _deepLearning.Dispose(); } catch { }
+            RuntimeLogStore.Append("APP", "VisionFlow Studio 退出。");
+            RuntimeLogStore.Shutdown(TimeSpan.FromSeconds(2));
             base.OnExit(e);
         }
     }

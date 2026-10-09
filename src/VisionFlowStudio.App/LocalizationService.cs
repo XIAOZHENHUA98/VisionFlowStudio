@@ -17,7 +17,7 @@ namespace VisionFlowStudio.App
     /// Static UI text is translated while bound values (recipe names, results and
     /// operator input) are deliberately left untouched.
     /// </summary>
-    public static class LocalizationService
+    public static partial class LocalizationService
     {
         private static readonly Dictionary<string, string> ZhToEn = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -44,6 +44,10 @@ namespace VisionFlowStudio.App
             { "复制", "Copy" }, { "删除", "Delete" }, { "↑ 上移", "↑ Move Up" }, { "↓ 下移", "↓ Move Down" },
             { "▶ 单次运行", "▶ Run Once" }, { "⟳ 连续运行", "⟳ Continuous" }, { "⚡ 通讯触发", "⚡ PLC Trigger" },
             { "▷ 单步", "▷ Single Step" }, { "⇥ 从当前运行", "⇥ Run from Current" }, { "■ 停止", "■ Stop" },
+            { "节点", "Node" }, { "运行", "Run" }, { "界面", "View" }, { "＋ 添加节点 ▼", "+ Add Node ▼" },
+            { "撤回", "Undo" }, { "▶ 单次", "▶ Once" }, { "⟳ 连续", "⟳ Continuous" }, { "⚡ 通讯", "⚡ Trigger" },
+            { "⇥ 从此运行", "⇥ Run from Here" }, { "▦ 运行界面设计", "▦ Runtime Designer" }, { "▣ 生产运行", "▣ Production" },
+            { "▶ 单次运行中", "▶ Running Once" }, { "⟳ 连续运行中", "⟳ Running Continuously" }, { "⚡ 通讯待命", "⚡ Trigger Armed" },
             { "项目结构", "Project Explorer" }, { "流程编辑", "Flow Editor" }, { "流程名称：", "Flow Name:" },
             { "  双击单元格可编辑，右侧可修改完整参数", "  Double-click a cell to edit; use the property panel for full parameters" },
             { "启用", "Enabled" }, { "节点名称", "Node Name" }, { "类型", "Type" }, { "平台", "Platform" },
@@ -93,8 +97,9 @@ namespace VisionFlowStudio.App
             { "HALCON Procedure", "HALCON Procedure" }, { "C# 高级脚本", "C# Advanced Script" },
             { "工业协议写入", "Industrial Protocol Write" }, { "通信结果写入", "Communication Result Write" }, { "结果判定", "Result Judge" },
             { "采集", "Acquisition" }, { "判定", "Judgment" }, { "数据", "Data" }, { "视觉", "Vision" },
-            { "脚本", "Script" }, { "通信", "Communication" }, { "空闲", "Idle" }, { "成功", "OK" },
-            { "错误", "Error" }, { "已跳过", "Skipped" }, { "就绪", "Ready" }, { "等待运行", "Waiting to run" },
+            { "脚本", "Script" }, { "通信", "Communication" }, { "空闲", "Idle" }, { "未运行", "Not run" }, { "成功", "OK" },
+            { "检测不合格", "NG" }, { "失败", "Failed" }, { "错误", "Error" }, { "超时", "Timeout" },
+            { "已跳过", "Skipped" }, { "已禁用", "Disabled" }, { "就绪", "Ready" }, { "等待运行", "Waiting to run" },
             { "运行完成", "Completed" }, { "运行中", "Running" }, { "已停止", "Stopped" },
             { "流程已停止", "Flow stopped" }, { "节点已禁用", "Node disabled" },
             { "图像输入已准备", "Image input ready" }, { "流程执行完成", "Flow completed" },
@@ -155,8 +160,13 @@ namespace VisionFlowStudio.App
             { "项目：", "Project:" }
         };
 
-        private static readonly Dictionary<string, string> EnToZh = BuildReverseDictionary();
+        private static readonly Dictionary<string, string> EnToZh;
         private static bool _registered;
+
+        static LocalizationService()
+        {
+            EnToZh = BuildReverseDictionary();
+        }
 
         public static string CurrentLanguage { get; private set; } = "zh-CN";
         public static bool IsEnglish { get { return string.Equals(CurrentLanguage, "en-US", StringComparison.OrdinalIgnoreCase); } }
@@ -178,8 +188,12 @@ namespace VisionFlowStudio.App
         {
             if (string.IsNullOrEmpty(text)) return text;
             string translated;
-            var map = IsEnglish ? ZhToEn : EnToZh;
-            return map.TryGetValue(text, out translated) ? translated : text;
+            if (IsEnglish)
+            {
+                if (ExtraZhToEn.TryGetValue(text, out translated)) return translated;
+                return ZhToEn.TryGetValue(text, out translated) ? translated : text;
+            }
+            return EnToZh.TryGetValue(text, out translated) ? translated : text;
         }
 
         public static string TDynamic(string text)
@@ -198,7 +212,7 @@ namespace VisionFlowStudio.App
             // Runtime messages often contain a translated phrase followed by a
             // node name, address or path. Replace only known UI phrases; never
             // mutate the underlying project value.
-            return TranslateKnownPhrases(text, ZhToEn);
+            return TranslateKnownPhrases(text);
         }
 
         private static string TStatic(string text)
@@ -210,13 +224,13 @@ namespace VisionFlowStudio.App
             // Chinese switching is exact-only so branded/product text embedded
             // in a title (VisionFlow, VisionMaster, VisionPro, IsOK...) remains
             // untouched. English still supports sentences with dynamic suffixes.
-            return IsEnglish ? TranslateKnownPhrases(text, ZhToEn) : text;
+            return IsEnglish ? TranslateKnownPhrases(text) : text;
         }
 
-        private static string TranslateKnownPhrases(string text, IDictionary<string, string> map)
+        private static string TranslateKnownPhrases(string text)
         {
             var result = text;
-            foreach (var pair in map.OrderByDescending(x => x.Key.Length))
+            foreach (var pair in ExtraZhToEn.Concat(ZhToEn).OrderByDescending(x => x.Key.Length))
             {
                 if (string.IsNullOrEmpty(pair.Key) || result.IndexOf(pair.Key, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 result = ReplaceOrdinalIgnoreCase(result, pair.Key, pair.Value);
@@ -288,11 +302,23 @@ namespace VisionFlowStudio.App
                 content.Content = TStatic((string)content.Content);
 
             var frameworkElement = item as FrameworkElement;
-            if (frameworkElement != null && frameworkElement.ToolTip is string) frameworkElement.ToolTip = TStatic((string)frameworkElement.ToolTip);
+            if (frameworkElement != null)
+            {
+                if (frameworkElement.ToolTip is string) frameworkElement.ToolTip = TStatic((string)frameworkElement.ToolTip);
+                // Context menus live in a separate popup tree and are not logical
+                // children of their placement target. Visit them explicitly so a
+                // language switch also updates right-click and drop-down menus.
+                if (frameworkElement.ContextMenu != null) ApplyCore(frameworkElement.ContextMenu, visited);
+            }
 
             var grid = item as DataGrid;
             if (grid != null)
                 foreach (var column in grid.Columns) if (column.Header is string) column.Header = TStatic((string)column.Header);
+
+            var listView = item as ListView;
+            var gridView = listView == null ? null : listView.View as GridView;
+            if (gridView != null)
+                foreach (var column in gridView.Columns) if (column.Header is string) column.Header = TStatic((string)column.Header);
 
             var itemsControl = item as ItemsControl;
             if (itemsControl != null)
@@ -317,6 +343,7 @@ namespace VisionFlowStudio.App
         {
             var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var pair in ZhToEn) if (!result.ContainsKey(pair.Value)) result.Add(pair.Value, pair.Key);
+            foreach (var pair in ExtraZhToEn) if (!result.ContainsKey(pair.Value)) result.Add(pair.Value, pair.Key);
             return result;
         }
 

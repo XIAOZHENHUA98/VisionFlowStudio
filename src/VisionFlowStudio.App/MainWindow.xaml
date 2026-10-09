@@ -2,11 +2,111 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:VisionFlowStudio.App"
  Title="VisionFlow Studio" Width="1480" Height="900"
- MinWidth="1120" MinHeight="700" WindowStartupLocation="CenterScreen"
- Background="{StaticResource AppBackground}">
+ MinWidth="1180" MinHeight="700" WindowStartupLocation="CenterScreen"
+ Background="{StaticResource AppBackground}" UseLayoutRounding="True" SnapsToDevicePixels="True">
+ <Window.Resources>
+  <Style x:Key="ColumnWorkspaceSplitter" TargetType="GridSplitter">
+   <Setter Property="Width" Value="7"/>
+   <Setter Property="HorizontalAlignment" Value="Stretch"/>
+   <Setter Property="Background" Value="#E5F0F8"/>
+   <Setter Property="Cursor" Value="SizeWE"/>
+   <Setter Property="Focusable" Value="False"/>
+   <Setter Property="ResizeDirection" Value="Columns"/>
+   <Setter Property="ResizeBehavior" Value="PreviousAndNext"/>
+   <Setter Property="ShowsPreview" Value="True"/>
+   <Setter Property="DragIncrement" Value="8"/>
+   <Setter Property="KeyboardIncrement" Value="10"/>
+   <Style.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#7DD3FC"/></Trigger>
+    <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Background" Value="#38BDF8"/></Trigger>
+   </Style.Triggers>
+  </Style>
+  <Style x:Key="RowWorkspaceSplitter" TargetType="GridSplitter">
+   <Setter Property="Height" Value="7"/>
+   <Setter Property="HorizontalAlignment" Value="Stretch"/>
+   <Setter Property="Background" Value="#E5F0F8"/>
+   <Setter Property="Cursor" Value="SizeNS"/>
+   <Setter Property="Focusable" Value="False"/>
+   <Setter Property="ResizeDirection" Value="Rows"/>
+   <Setter Property="ResizeBehavior" Value="PreviousAndNext"/>
+   <Setter Property="ShowsPreview" Value="True"/>
+   <Setter Property="DragIncrement" Value="8"/>
+   <Setter Property="KeyboardIncrement" Value="10"/>
+   <Style.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#7DD3FC"/></Trigger>
+    <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Background" Value="#38BDF8"/></Trigger>
+   </Style.Triggers>
+  </Style>
+  <Style x:Key="TopCommandGroup" TargetType="Border">
+   <Setter Property="Background" Value="#F8FBFF"/>
+   <Setter Property="BorderBrush" Value="#D7E5F2"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="CornerRadius" Value="5"/>
+   <Setter Property="Padding" Value="4,3"/>
+   <Setter Property="Margin" Value="3,0"/>
+  </Style>
+  <Style x:Key="TopCommandGroupLabel" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="#64748B"/>
+   <Setter Property="FontSize" Value="11"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="Margin" Value="3,0,5,0"/>
+  </Style>
+  <Style x:Key="TopCommandButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="MinHeight" Value="32"/>
+   <Setter Property="Padding" Value="10,4"/>
+   <Setter Property="Margin" Value="2,0"/>
+   <Setter Property="Background" Value="#FFFFFF"/>
+   <Setter Property="Foreground" Value="#172033"/>
+   <Setter Property="BorderBrush" Value="#B9CADB"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="VerticalContentAlignment" Value="Center"/>
+   <Setter Property="ToolTipService.ShowDuration" Value="12000"/>
+   <Style.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#E0F2FE"/><Setter Property="BorderBrush" Value="#38BDF8"/></Trigger>
+    <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#BAE6FD"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter Property="Background" Value="#F1F5F9"/><Setter Property="Foreground" Value="#94A3B8"/><Setter Property="BorderBrush" Value="#D8E1EA"/><Setter Property="Opacity" Value="0.72"/></Trigger>
+   </Style.Triggers>
+  </Style>
+  <Style x:Key="TopDangerButton" TargetType="Button" BasedOn="{StaticResource TopCommandButton}">
+   <Setter Property="Background" Value="#FFF7F7"/>
+   <Setter Property="Foreground" Value="#B91C1C"/>
+   <Setter Property="BorderBrush" Value="#FECACA"/>
+   <Style.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#FEE2E2"/><Setter Property="BorderBrush" Value="#F87171"/></Trigger>
+   </Style.Triggers>
+  </Style>
+  <Style x:Key="TopPrimaryButton" TargetType="Button" BasedOn="{StaticResource TopCommandButton}">
+   <Setter Property="Background" Value="#0284C7"/>
+   <Setter Property="Foreground" Value="White"/>
+   <Setter Property="BorderBrush" Value="#0369A1"/>
+   <Setter Property="Padding" Value="13,4"/>
+   <Style.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#0369A1"/><Setter Property="BorderBrush" Value="#075985"/></Trigger>
+    <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#075985"/></Trigger>
+   </Style.Triggers>
+  </Style>
+  <Style x:Key="FlowNodeRowStyle" TargetType="DataGridRow">
+   <Setter Property="Background" Value="#F8FAFC"/>
+   <Setter Property="Foreground" Value="#0F172A"/>
+   <Setter Property="BorderBrush" Value="#CBD5E1"/>
+   <Setter Property="BorderThickness" Value="4,0,0,0"/>
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding Status}" Value="Idle"><Setter Property="Background" Value="#F8FAFC"/><Setter Property="BorderBrush" Value="#94A3B8"/></DataTrigger>
+    <DataTrigger Binding="{Binding Status}" Value="Running"><Setter Property="Background" Value="#EFF6FF"/><Setter Property="BorderBrush" Value="#3B82F6"/></DataTrigger>
+    <DataTrigger Binding="{Binding Status}" Value="Ok"><Setter Property="Background" Value="#ECFDF5"/><Setter Property="BorderBrush" Value="#22C55E"/></DataTrigger>
+    <DataTrigger Binding="{Binding Status}" Value="Ng"><Setter Property="Background" Value="#FFF7ED"/><Setter Property="BorderBrush" Value="#F59E0B"/></DataTrigger>
+    <DataTrigger Binding="{Binding Status}" Value="Error"><Setter Property="Background" Value="#FEF2F2"/><Setter Property="BorderBrush" Value="#EF4444"/></DataTrigger>
+    <DataTrigger Binding="{Binding Status}" Value="Timeout"><Setter Property="Background" Value="#FFF1F2"/><Setter Property="BorderBrush" Value="#DC2626"/></DataTrigger>
+    <DataTrigger Binding="{Binding Status}" Value="Skipped"><Setter Property="Background" Value="#F1F5F9"/><Setter Property="BorderBrush" Value="#94A3B8"/></DataTrigger>
+    <Trigger Property="IsSelected" Value="True"><Setter Property="BorderBrush" Value="#0369A1"/><Setter Property="BorderThickness" Value="4,1,1,1"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+   </Style.Triggers>
+  </Style>
+ </Window.Resources>
  <Grid>
    <Grid.RowDefinitions>
-    <RowDefinition Height="28"/><RowDefinition Height="42"/>
+    <RowDefinition Height="28"/><RowDefinition Height="Auto"/>
     <RowDefinition Height="*"/><RowDefinition Height="30"/>
    </Grid.RowDefinitions>
 
@@ -62,6 +162,8 @@
     <Separator/><MenuItem Header="停止" Command="{Binding StopCommand}"/>
    </MenuItem>
    <MenuItem Header="工具(_T)">
+    <MenuItem Header="DeepSeek AI 流程助手..." Click="OpenAiFlowAssistant_Click"/>
+    <Separator/>
     <MenuItem Header="系统设置" Click="SystemSettings_Click"/>
     <Separator/>
     <MenuItem Header="工业相机管理" Click="CameraManager_Click"/>
@@ -75,68 +177,122 @@
    </MenuItem>
    <MenuItem Header="帮助(_H)"><MenuItem Header="用户手册" Click="HelpContents_Click" InputGestureText="F1"/><MenuItem Header="快速入门" Click="QuickStart_Click"/><Separator/><MenuItem Header="关于" Click="About_Click"/></MenuItem>
   </Menu>
-  <ToolBar Grid.Row="1" Background="#EFF8FF" BorderBrush="#BFDBFE" BorderThickness="0,0,0,1" Padding="8,3">
-   <Button Content="＋ 选择节点" Click="OpenNodePicker_Click"/><Button Content="VM 节点" Click="AddVisionMasterNode_Click"/><Button Content="VP 节点" Click="AddVisionProNode_Click"/><Button Content="HALCON 节点" Click="AddHalconNode_Click"/><Button Content="YOLO 节点" Click="AddYoloNode_Click"/><Button Content="C# 脚本" Click="AddScriptNode_Click"/><Button Content="通讯节点" Click="AddCommunicationNode_Click"/>
-   <Button Content="复制" Command="{Binding CopyNodeCommand}"/><Button Content="删除" Command="{Binding DeleteNodeCommand}"/><Button Content="撤回删除" Command="{Binding UndoDeleteNodeCommand}"/>
-   <Separator/><Button Content="↑ 上移" Command="{Binding MoveUpCommand}"/><Button Content="↓ 下移" Command="{Binding MoveDownCommand}"/>
-   <Button Content="启用/禁用" Command="{Binding ToggleNodeCommand}"/>
-   <Separator/>
-   <Button Command="{Binding RunAllCommand}">
-    <Button.Style>
-     <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Content" Value="▶ 单次运行"/>
-      <Style.Triggers>
-       <DataTrigger Binding="{Binding ActiveRunMode}" Value="Single">
-        <Setter Property="Content" Value="▶ 单次运行中"/>
-        <Setter Property="Background" Value="#0284C7"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#0369A1"/>
-       </DataTrigger>
-      </Style.Triggers>
-     </Style>
-    </Button.Style>
-   </Button>
-   <Button Command="{Binding RunContinuousCommand}">
-    <Button.Style>
-     <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Content" Value="⟳ 连续运行"/>
-      <Style.Triggers>
-       <DataTrigger Binding="{Binding ActiveRunMode}" Value="Continuous">
-        <Setter Property="Content" Value="⟳ 连续运行中"/>
-        <Setter Property="Background" Value="#16A34A"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#15803D"/>
-       </DataTrigger>
-      </Style.Triggers>
-     </Style>
-    </Button.Style>
-   </Button>
-   <Button Command="{Binding RunCommunicationTriggerCommand}">
-    <Button.Style>
-     <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Content" Value="⚡ 通讯触发"/>
-      <Style.Triggers>
-       <DataTrigger Binding="{Binding ActiveRunMode}" Value="Communication">
-        <Setter Property="Content" Value="⚡ 通讯触发待命"/>
-        <Setter Property="Background" Value="#EA580C"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#C2410C"/>
-       </DataTrigger>
-      </Style.Triggers>
-     </Style>
-    </Button.Style>
-   </Button>
-   <Button Content="▷ 单步" Command="{Binding RunSelectedCommand}"/><Button Content="⇥ 从当前运行" Command="{Binding RunFromSelectedCommand}"/>
-   <Button Content="■ 停止" Command="{Binding StopCommand}"/>
-   <Separator/><Button Content="▦ 运行界面设计" Click="OpenRuntimeDesigner_Click"/>
-   <Button Content="▣ 生产运行" Click="OpenRuntimeDashboard_Click" Style="{StaticResource PrimaryButton}"/>
-  </ToolBar>
+  <Border x:Name="TopCommandBar" Grid.Row="1" MinHeight="50" Background="#EAF4FB" BorderBrush="#B9DDF0" BorderThickness="0,0,0,1" Padding="6,5">
+   <WrapPanel x:Name="TopCommandGroups" Orientation="Horizontal">
+     <Border x:Name="NodeCommandGroup" Style="{StaticResource TopCommandGroup}">
+      <StackPanel Orientation="Horizontal">
+       <TextBlock Text="节点" Style="{StaticResource TopCommandGroupLabel}"/>
+       <Button x:Name="AddNodeMenuButton" Content="＋ 添加节点 ▼" Click="AddNodeMenuButton_Click" Style="{StaticResource TopCommandButton}" ToolTip="选择要添加的流程节点">
+        <Button.ContextMenu>
+         <ContextMenu>
+          <MenuItem Header="从节点目录选择..." Click="OpenNodePicker_Click"/>
+          <Separator/>
+          <MenuItem Header="VisionMaster 节点" Click="AddVisionMasterNode_Click"/>
+          <MenuItem Header="VisionPro 节点" Click="AddVisionProNode_Click"/>
+          <MenuItem Header="HALCON 节点" Click="AddHalconNode_Click"/>
+          <MenuItem Header="YOLO 检测节点" Click="AddYoloNode_Click"/>
+          <MenuItem Header="C# 高级脚本节点" Click="AddScriptNode_Click"/>
+          <MenuItem Header="通讯写入节点" Click="AddCommunicationNode_Click"/>
+         </ContextMenu>
+        </Button.ContextMenu>
+       </Button>
+      </StackPanel>
+     </Border>
+     <Border x:Name="EditCommandGroup" Style="{StaticResource TopCommandGroup}">
+      <StackPanel Orientation="Horizontal">
+       <TextBlock Text="编辑" Style="{StaticResource TopCommandGroupLabel}"/>
+       <Button Content="参数调试" Click="OpenSelectedNodeEditor_Click" Style="{StaticResource TopCommandButton}" ToolTip="打开选中节点的完整参数窗口；视觉平台和脚本调试可从参数窗口继续打开（双击节点）"/>
+       <Button Content="复制" Command="{Binding CopyNodeCommand}" Style="{StaticResource TopCommandButton}" ToolTip="复制选中节点"/>
+       <Button Content="删除" Command="{Binding DeleteNodeCommand}" Style="{StaticResource TopDangerButton}" ToolTip="删除选中节点，可撤回"/>
+       <Button Content="撤回" Command="{Binding UndoDeleteNodeCommand}" Style="{StaticResource TopCommandButton}" ToolTip="撤回最近一次删除"/>
+       <Button Content="↑ 上移" Command="{Binding MoveUpCommand}" Style="{StaticResource TopCommandButton}" ToolTip="上移选中节点"/>
+       <Button Content="↓ 下移" Command="{Binding MoveDownCommand}" Style="{StaticResource TopCommandButton}" ToolTip="下移选中节点"/>
+       <Button Content="启用/禁用" Command="{Binding ToggleNodeCommand}" Style="{StaticResource TopCommandButton}" ToolTip="切换选中节点的启用状态"/>
+      </StackPanel>
+     </Border>
+     <Border x:Name="RunCommandGroup" Style="{StaticResource TopCommandGroup}">
+      <StackPanel Orientation="Horizontal">
+       <TextBlock Text="运行" Style="{StaticResource TopCommandGroupLabel}"/>
+       <Button Command="{Binding RunAllCommand}" ToolTip="单次运行整个流程">
+        <Button.Style>
+         <Style TargetType="Button" BasedOn="{StaticResource TopCommandButton}">
+          <Setter Property="Content" Value="▶ 单次"/>
+          <Setter Property="Background" Value="#EFF6FF"/><Setter Property="Foreground" Value="#1D4ED8"/><Setter Property="BorderBrush" Value="#93C5FD"/>
+          <Style.Triggers>
+           <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#DBEAFE"/><Setter Property="BorderBrush" Value="#60A5FA"/></Trigger>
+           <DataTrigger Binding="{Binding ActiveRunMode}" Value="Single"><Setter Property="Content" Value="▶ 单次运行中"/><Setter Property="Background" Value="#2563EB"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#1D4ED8"/></DataTrigger>
+          </Style.Triggers>
+         </Style>
+        </Button.Style>
+       </Button>
+       <Button Command="{Binding RunContinuousCommand}" ToolTip="连续循环运行当前流程">
+        <Button.Style>
+         <Style TargetType="Button" BasedOn="{StaticResource TopCommandButton}">
+          <Setter Property="Content" Value="⟳ 连续"/>
+          <Setter Property="Background" Value="#F0FDF4"/><Setter Property="Foreground" Value="#15803D"/><Setter Property="BorderBrush" Value="#86EFAC"/>
+          <Style.Triggers>
+           <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#DCFCE7"/><Setter Property="BorderBrush" Value="#4ADE80"/></Trigger>
+           <DataTrigger Binding="{Binding ActiveRunMode}" Value="Continuous"><Setter Property="Content" Value="⟳ 连续运行中"/><Setter Property="Background" Value="#16A34A"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#15803D"/></DataTrigger>
+          </Style.Triggers>
+         </Style>
+        </Button.Style>
+       </Button>
+       <Button Command="{Binding RunCommunicationTriggerCommand}" ToolTip="进入通讯触发待命">
+        <Button.Style>
+         <Style TargetType="Button" BasedOn="{StaticResource TopCommandButton}">
+          <Setter Property="Content" Value="⚡ 通讯"/>
+          <Setter Property="Background" Value="#FFF7ED"/><Setter Property="Foreground" Value="#C2410C"/><Setter Property="BorderBrush" Value="#FDBA74"/>
+          <Style.Triggers>
+           <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#FFEDD5"/><Setter Property="BorderBrush" Value="#FB923C"/></Trigger>
+           <DataTrigger Binding="{Binding ActiveRunMode}" Value="Communication"><Setter Property="Content" Value="⚡ 通讯待命"/><Setter Property="Background" Value="#EA580C"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#C2410C"/></DataTrigger>
+          </Style.Triggers>
+         </Style>
+        </Button.Style>
+       </Button>
+       <Button Content="▷ 单步" Command="{Binding RunSelectedCommand}" Style="{StaticResource TopCommandButton}" ToolTip="仅运行选中节点"/>
+       <Button Content="⇥ 从此运行" Command="{Binding RunFromSelectedCommand}" Style="{StaticResource TopCommandButton}" ToolTip="从选中节点开始运行"/>
+       <Button Content="■ 停止" Command="{Binding StopCommand}" Style="{StaticResource TopDangerButton}" ToolTip="停止当前运行"/>
+      </StackPanel>
+     </Border>
+     <Border x:Name="ViewCommandGroup" Style="{StaticResource TopCommandGroup}">
+      <StackPanel Orientation="Horizontal">
+       <TextBlock Text="界面" Style="{StaticResource TopCommandGroupLabel}"/>
+       <Button Content="▦ 运行界面设计" Click="OpenRuntimeDesigner_Click" Style="{StaticResource TopCommandButton}" ToolTip="设计生产运行界面"/>
+       <Button Content="▣ 生产运行" Click="OpenRuntimeDashboard_Click" Style="{StaticResource TopPrimaryButton}" ToolTip="进入生产运行界面（F5）"/>
+      </StackPanel>
+     </Border>
+   </WrapPanel>
+  </Border>
 
-  <Grid Grid.Row="2" Margin="9">
-   <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="190" MinHeight="120"/></Grid.RowDefinitions>
-   <Grid>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="220" MinWidth="170"/><ColumnDefinition Width="5"/><ColumnDefinition Width="*" MinWidth="470"/><ColumnDefinition Width="5"/><ColumnDefinition Width="355" MinWidth="290"/></Grid.ColumnDefinitions>
+   <Grid Grid.Row="2" Margin="9" ClipToBounds="True">
+    <Grid.RowDefinitions><RowDefinition x:Name="WorkspacePaneRow" Height="*" MinHeight="360"/><RowDefinition Height="7"/><RowDefinition x:Name="RuntimeLogRow" Height="190" MinHeight="120" MaxHeight="340"/></Grid.RowDefinitions>
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition x:Name="ProjectPaneColumn" Width="220" MinWidth="170" MaxWidth="300"/><ColumnDefinition Width="7"/><ColumnDefinition x:Name="FlowPaneColumn" Width="*" MinWidth="760"/><ColumnDefinition Width="0"/><ColumnDefinition x:Name="PropertiesPaneColumn" Width="0"/></Grid.ColumnDefinitions>
 
-    <Border Grid.Column="0" Background="{StaticResource PanelBrush}" CornerRadius="6" BorderBrush="#BFDBFE" BorderThickness="1">
+     <Border Grid.Column="0" Background="{StaticResource PanelBrush}" CornerRadius="6" BorderBrush="#BFDBFE" BorderThickness="1" ClipToBounds="True">
      <DockPanel><TextBlock DockPanel.Dock="Top" Text="项目结构" FontWeight="SemiBold" FontSize="13" Padding="13,11"/>
       <TreeView x:Name="ProjectTree" ItemsSource="{Binding ProjectTree}" Margin="7" BorderThickness="0" MouseDoubleClick="ProjectTree_MouseDoubleClick" MouseRightButtonUp="ProjectTree_MouseRightButtonUp">
        <TreeView.Resources>
         <HierarchicalDataTemplate DataType="{x:Type local:ProjectTreeNodeViewModel}" ItemsSource="{Binding Children}">
-         <TextBlock Text="{Binding Header}" Padding="2"/>
+         <StackPanel Orientation="Horizontal" Margin="0,1">
+          <Border Width="9" Height="9" CornerRadius="5" Margin="1,0,6,0" Background="{Binding DeviceHealth.StatusColorHex}" VerticalAlignment="Center">
+           <Border.Style>
+            <Style TargetType="Border">
+             <Setter Property="Visibility" Value="Visible"/>
+             <Style.Triggers><DataTrigger Binding="{Binding DeviceHealth}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+            </Style>
+           </Border.Style>
+          </Border>
+          <TextBlock Text="{Binding Header}" Padding="2"/>
+          <TextBlock Text="{Binding DeviceHealth.StateText, StringFormat=[{0}]}" Foreground="{Binding DeviceHealth.StatusColorHex}" FontSize="11" Margin="4,0,0,0" VerticalAlignment="Center">
+           <TextBlock.Style>
+            <Style TargetType="TextBlock">
+             <Setter Property="Visibility" Value="Visible"/>
+             <Style.Triggers><DataTrigger Binding="{Binding DeviceHealth}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+            </Style>
+           </TextBlock.Style>
+          </TextBlock>
+         </StackPanel>
         </HierarchicalDataTemplate>
        </TreeView.Resources>
        <TreeView.ItemContainerStyle>
@@ -148,26 +304,91 @@
       </TreeView>
      </DockPanel>
     </Border>
-    <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Stretch"/>
+     <GridSplitter x:Name="ProjectPaneSplitter" Grid.Column="1" Style="{StaticResource ColumnWorkspaceSplitter}" ToolTip="拖动调整项目结构宽度"/>
 
-    <Border Grid.Column="2" Background="{StaticResource PanelBrush}" CornerRadius="6" BorderBrush="#BFDBFE" BorderThickness="1">
+     <Border Grid.Column="2" Background="{StaticResource PanelBrush}" CornerRadius="6" BorderBrush="#BFDBFE" BorderThickness="1" ClipToBounds="True">
      <TabControl x:Name="WorkspaceTabs" BorderThickness="0">
-      <TabItem x:Name="FlowEditorTab" Header="流程编辑">
-       <DockPanel>
-        <Border DockPanel.Dock="Top" Background="#EFF8FF" Padding="9"><StackPanel Orientation="Horizontal"><TextBlock Text="流程名称：" VerticalAlignment="Center"/><TextBox Text="{Binding FlowName, UpdateSourceTrigger=PropertyChanged}" Width="190"/><TextBlock Text="  双击单元格可编辑，右侧可修改完整参数" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"/></StackPanel></Border>
-        <DataGrid x:Name="FlowGrid" ItemsSource="{Binding FlowSteps}" SelectedItem="{Binding SelectedNode}" AutoGenerateColumns="False" SelectionMode="Single" SelectionUnit="FullRow" CanUserAddRows="False" MouseRightButtonUp="FlowGrid_MouseRightButtonUp">
-         <DataGrid.Columns>
-          <DataGridTextColumn Header="#" Binding="{Binding Order}" Width="45" IsReadOnly="True"/>
-          <DataGridCheckBoxColumn Header="启用" Binding="{Binding Enabled}" Width="55"/>
-          <DataGridTextColumn Header="节点名称" Binding="{Binding DisplayNodeName}" Width="160"/>
-          <DataGridTextColumn Header="类型" Binding="{Binding NodeType}" Width="175" IsReadOnly="True"/>
-          <DataGridTextColumn Header="平台" Binding="{Binding Platform}" Width="95" IsReadOnly="True"/>
-          <DataGridTextColumn Header="状态" Binding="{Binding DisplayStatus}" Width="78" IsReadOnly="True"/>
-          <DataGridTextColumn Header="耗时" Binding="{Binding Cost}" Width="82" IsReadOnly="True"/>
-          <DataGridTextColumn Header="信息" Binding="{Binding DisplayMessage}" Width="*" IsReadOnly="True"/>
-         </DataGrid.Columns>
-        </DataGrid>
-       </DockPanel>
+      <TabItem x:Name="FlowEditorTab" Header="流程与图像">
+       <Grid Background="#EAF4FF">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="11*" MinWidth="500"/><ColumnDefinition Width="7"/><ColumnDefinition Width="9*" MinWidth="360"/></Grid.ColumnDefinitions>
+        <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#BFDBFE" BorderThickness="0,0,1,0">
+         <DockPanel>
+          <Border DockPanel.Dock="Top" Background="#EFF8FF" Padding="9">
+           <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="流程名称：" VerticalAlignment="Center"/>
+            <TextBox Grid.Column="1" Text="{Binding FlowName, UpdateSourceTrigger=PropertyChanged}"/>
+            <TextBlock Grid.Column="2" Text="  双击节点打开参数与调试窗口" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+           </Grid>
+          </Border>
+          <DataGrid x:Name="FlowGrid" ItemsSource="{Binding FlowSteps}" SelectedItem="{Binding SelectedNode}" AutoGenerateColumns="False" SelectionMode="Single" SelectionUnit="FullRow" CanUserAddRows="False" MouseDoubleClick="FlowGrid_MouseDoubleClick" MouseRightButtonUp="FlowGrid_MouseRightButtonUp" RowStyle="{StaticResource FlowNodeRowStyle}">
+           <DataGrid.Columns>
+            <DataGridTextColumn Header="#" Binding="{Binding Order}" Width="42" IsReadOnly="True"/>
+            <DataGridCheckBoxColumn Header="启用" Binding="{Binding Enabled}" Width="52"/>
+            <DataGridTextColumn Header="节点名称" Binding="{Binding DisplayNodeName}" Width="145" IsReadOnly="True"/>
+            <DataGridTextColumn Header="类型" Binding="{Binding DisplayNodeType}" Width="145" IsReadOnly="True"/>
+            <DataGridTextColumn Header="平台" Binding="{Binding Platform}" Width="80" IsReadOnly="True"/>
+            <DataGridTemplateColumn Header="状态" Width="104" IsReadOnly="True">
+             <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+               <Border x:Name="StatusBadge" Background="#E2E8F0" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" Padding="8,2" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal">
+                 <TextBlock x:Name="StatusIcon" Text="—" Foreground="#475569" FontWeight="Bold" Margin="0,0,5,0"/>
+                 <TextBlock x:Name="StatusText" Text="{Binding DisplayStatus}" Foreground="#475569" FontWeight="SemiBold"/>
+                </StackPanel>
+               </Border>
+               <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="Running"><Setter TargetName="StatusBadge" Property="Background" Value="#DBEAFE"/><Setter TargetName="StatusBadge" Property="BorderBrush" Value="#93C5FD"/><Setter TargetName="StatusIcon" Property="Text" Value="▶"/><Setter TargetName="StatusIcon" Property="Foreground" Value="#1D4ED8"/><Setter TargetName="StatusText" Property="Foreground" Value="#1D4ED8"/></DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="Ok"><Setter TargetName="StatusBadge" Property="Background" Value="#DCFCE7"/><Setter TargetName="StatusBadge" Property="BorderBrush" Value="#86EFAC"/><Setter TargetName="StatusIcon" Property="Text" Value="✓"/><Setter TargetName="StatusIcon" Property="Foreground" Value="#15803D"/><Setter TargetName="StatusText" Property="Foreground" Value="#15803D"/></DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="Ng"><Setter TargetName="StatusBadge" Property="Background" Value="#FFEDD5"/><Setter TargetName="StatusBadge" Property="BorderBrush" Value="#FDBA74"/><Setter TargetName="StatusIcon" Property="Text" Value="◆"/><Setter TargetName="StatusIcon" Property="Foreground" Value="#C2410C"/><Setter TargetName="StatusText" Property="Foreground" Value="#C2410C"/></DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="Error"><Setter TargetName="StatusBadge" Property="Background" Value="#FEE2E2"/><Setter TargetName="StatusBadge" Property="BorderBrush" Value="#FCA5A5"/><Setter TargetName="StatusIcon" Property="Text" Value="✕"/><Setter TargetName="StatusIcon" Property="Foreground" Value="#B91C1C"/><Setter TargetName="StatusText" Property="Foreground" Value="#B91C1C"/></DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="Timeout"><Setter TargetName="StatusBadge" Property="Background" Value="#FFE4E6"/><Setter TargetName="StatusBadge" Property="BorderBrush" Value="#FDA4AF"/><Setter TargetName="StatusIcon" Property="Text" Value="⏱"/><Setter TargetName="StatusIcon" Property="Foreground" Value="#BE123C"/><Setter TargetName="StatusText" Property="Foreground" Value="#BE123C"/></DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="Skipped"><Setter TargetName="StatusBadge" Property="Background" Value="#E2E8F0"/><Setter TargetName="StatusBadge" Property="BorderBrush" Value="#CBD5E1"/><Setter TargetName="StatusIcon" Property="Text" Value="⊘"/><Setter TargetName="StatusIcon" Property="Foreground" Value="#64748B"/><Setter TargetName="StatusText" Property="Foreground" Value="#64748B"/></DataTrigger>
+               </DataTemplate.Triggers>
+              </DataTemplate>
+             </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="耗时" Binding="{Binding Cost}" Width="75" IsReadOnly="True"/>
+            <DataGridTextColumn Header="信息" Binding="{Binding DisplayMessage}" Width="*" IsReadOnly="True"/>
+           </DataGrid.Columns>
+          </DataGrid>
+         </DockPanel>
+        </Border>
+        <GridSplitter x:Name="FlowImageSplitter" Grid.Column="1" Style="{StaticResource ColumnWorkspaceSplitter}" ToolTip="拖动调整流程与图像宽度"/>
+        <Border x:Name="LivePreviewPane" Grid.Column="2" Background="#0F172A" BorderBrush="#BFDBFE" BorderThickness="1,0,0,0">
+         <DockPanel>
+          <Border DockPanel.Dock="Top" Background="#F8FBFF" BorderBrush="#BFDBFE" BorderThickness="0,0,0,1" Padding="10,7">
+           <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel>
+             <TextBlock Text="实时图像与检测结果" Foreground="#0F172A" FontWeight="SemiBold"/>
+             <TextBlock Text="{Binding SelectedImageDocument.Title, TargetNullValue=当前流程}" Foreground="#64748B" FontSize="11" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+            <Button Grid.Column="1" Content="弹出画面" Click="OpenSelectedImageWindow_Click" Padding="10,4" VerticalAlignment="Center"/>
+           </Grid>
+          </Border>
+          <Border DockPanel.Dock="Bottom" Background="#F8FBFF" BorderBrush="#BFDBFE" BorderThickness="0,1,0,0" Padding="10,7">
+           <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Border Background="#E2E8F0" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
+             <TextBlock Text="{Binding SelectedImageDocument.ResultState, TargetNullValue=READY}" FontWeight="Bold" Foreground="#0369A1"/>
+            </Border>
+            <TextBlock Grid.Column="1" Text="{Binding SelectedImageDocument.DisplayResultMessage, TargetNullValue=等待图像}" Foreground="#335C81" Margin="10,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Grid.Column="2" Text="{Binding SelectedImageDocument.CycleTime, TargetNullValue=--}" Foreground="#0369A1" VerticalAlignment="Center"/>
+           </Grid>
+          </Border>
+          <Grid Background="#0F172A">
+           <local:VisionImageViewer x:Name="LiveFlowImageViewer" Source="{Binding SelectedImageDocument.Source}" Detections="{Binding SelectedImageDocument.Detections}" Overlays="{Binding SelectedImageDocument.Overlays}"/>
+           <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Padding="10,5" Background="#CC0F172A" CornerRadius="4">
+            <StackPanel>
+             <TextBlock Text="{Binding SelectedNode.DisplayNodeName, TargetNullValue=未选择节点}" Foreground="White" FontWeight="SemiBold"/>
+             <TextBlock Text="{Binding SelectedNode.DisplayStatus, TargetNullValue=未运行}" Foreground="#BAE6FD" FontSize="11"/>
+            </StackPanel>
+           </Border>
+          </Grid>
+         </DockPanel>
+        </Border>
+       </Grid>
       </TabItem>
       <TabItem Header="图像与结果">
        <TabControl BorderThickness="0">
@@ -237,10 +458,10 @@
       </TabItem>
      </TabControl>
     </Border>
-    <GridSplitter Grid.Column="3" Width="5" HorizontalAlignment="Stretch"/>
+     <GridSplitter x:Name="PropertiesPaneSplitter" Grid.Column="3" Style="{StaticResource ColumnWorkspaceSplitter}" Visibility="Collapsed" IsEnabled="False"/>
 
-    <Border Grid.Column="4" Background="{StaticResource PanelBrush}" CornerRadius="6" BorderBrush="#BFDBFE" BorderThickness="1">
-     <TabControl BorderThickness="0">
+     <Border Grid.Column="4" Background="{StaticResource PanelBrush}" CornerRadius="6" BorderBrush="#BFDBFE" BorderThickness="1" ClipToBounds="True" Visibility="Collapsed" IsEnabled="False">
+      <TabControl BorderThickness="0" MinWidth="0">
       <TabItem Header="节点属性">
        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="13" DataContext="{Binding SelectedNode}">
         <TextBlock Text="节点名称" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding DisplayNodeName, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,9"/>
@@ -279,7 +500,7 @@
           <StackPanel Grid.Column="1" Margin="5,0,0,0"><TextBlock Text="上限 Max" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding LimitJudgeMax, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
          </Grid>
         </StackPanel>
-        <DataGrid ItemsSource="{Binding Parameters}" AutoGenerateColumns="False" CanUserAddRows="True" CanUserDeleteRows="True" MinHeight="190">
+        <DataGrid x:Name="NodeParametersGrid" ItemsSource="{Binding Parameters}" AutoGenerateColumns="False" CanUserAddRows="True" CanUserDeleteRows="True" MinHeight="190">
          <DataGrid.Style>
           <Style TargetType="DataGrid">
            <Setter Property="Visibility" Value="Visible"/>
@@ -288,7 +509,26 @@
            </Style.Triggers>
           </Style>
          </DataGrid.Style>
-         <DataGrid.Columns><DataGridTextColumn Header="参数名" Binding="{Binding Key}" Width="135"/><DataGridTextColumn Header="值" Binding="{Binding DisplayValue}" Width="*"/></DataGrid.Columns>
+         <DataGrid.Columns>
+          <DataGridTextColumn Header="参数名" Binding="{Binding Key, UpdateSourceTrigger=PropertyChanged}" Width="135"/>
+          <DataGridTemplateColumn Header="值" Width="*">
+           <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate>
+             <Grid MinHeight="32">
+              <TextBox Text="{Binding DisplayValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="1">
+               <TextBox.Style><Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding EditorKind}" Value="Text"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBox.Style>
+              </TextBox>
+              <ComboBox ItemsSource="{Binding EnumOptions}" Text="{Binding Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEditable="{Binding AllowCustomEnumValue}" IsTextSearchEnabled="True" Margin="1">
+               <ComboBox.Style><Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding EditorKind}" Value="Enum"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></ComboBox.Style>
+              </ComboBox>
+              <CheckBox IsChecked="{Binding BooleanValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center">
+               <CheckBox.Style><Style TargetType="CheckBox"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding EditorKind}" Value="Boolean"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></CheckBox.Style>
+              </CheckBox>
+             </Grid>
+            </DataTemplate>
+           </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+         </DataGrid.Columns>
         </DataGrid>
        </StackPanel></ScrollViewer>
       </TabItem>
@@ -297,8 +537,13 @@
         <TextBlock Text="Solution 文件" Foreground="{StaticResource MutedBrush}"/><Grid Margin="0,4,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding SolutionPath, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="浏览" Click="BrowseSolution_Click"/></Grid>
         <TextBlock Text="密码" Foreground="{StaticResource MutedBrush}"/><PasswordBox x:Name="SolutionPasswordBox" PasswordChanged="SolutionPasswordBox_PasswordChanged" Padding="8,6" Margin="0,4,0,8"/>
         <TextBlock Text="流程名称" Foreground="{StaticResource MutedBrush}"/><ComboBox ItemsSource="{Binding Procedures}" Text="{Binding SelectedProcedure, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" Margin="0,4,0,8"/>
-        <TextBlock Text="测试图像（可选）" Foreground="{StaticResource MutedBrush}"/><Grid Margin="0,4,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding ImagePath, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="浏览" Click="BrowseImage_Click"/></Grid>
-        <TextBlock Text="流程图像来源（测试图像留空时使用）" Foreground="{StaticResource MutedBrush}"/><ComboBox ItemsSource="{Binding AvailableImageSources}" SelectedItem="{Binding SelectedImageSourceKey}" IsEditable="True" Margin="0,4,0,8"/>
+        <TextBlock Text="图像输入方式" Foreground="{StaticResource MutedBrush}"/>
+        <ComboBox SelectedValuePath="Tag" SelectedValue="{Binding VisualImageInputMode, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8"><ComboBoxItem Content="单文件 / 流程图像" Tag="SingleFile"/><ComboBoxItem Content="文件夹依次读取" Tag="FolderSequence"/></ComboBox>
+        <TextBlock Text="单张测试图像（为空时使用流程图像）" Foreground="{StaticResource MutedBrush}"/><Grid Margin="0,4,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding ImagePath, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="选择文件" Click="BrowseImage_Click"/></Grid>
+        <TextBlock Text="图像文件夹" Foreground="{StaticResource MutedBrush}"/>
+        <Grid Margin="0,4,0,4"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding VisualImageFolder, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="选择文件夹" Click="BrowseVisualFolder_Click"/><Button Grid.Column="2" Content="重置序列" Click="ResetVisualFolderSequence_Click"/></Grid>
+        <Grid Margin="0,2,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions><StackPanel Orientation="Horizontal"><CheckBox Content="包含子文件夹" IsChecked="{Binding VisualIncludeSubfolders}"/><CheckBox Content="读完后循环" IsChecked="{Binding VisualLoopFolder}" Margin="14,0,0,0"/></StackPanel><ComboBox Grid.Column="1" SelectedValuePath="Tag" SelectedValue="{Binding VisualFolderSort}"><ComboBoxItem Content="按名称升序" Tag="NameAscending"/><ComboBoxItem Content="按名称降序" Tag="NameDescending"/><ComboBoxItem Content="按修改时间升序" Tag="ModifiedAscending"/><ComboBoxItem Content="按修改时间降序" Tag="ModifiedDescending"/></ComboBox></Grid>
+        <TextBlock Text="流程图像来源（仅单文件模式且测试图像为空时使用）" Foreground="{StaticResource MutedBrush}"/><ComboBox ItemsSource="{Binding AvailableImageSources}" SelectedItem="{Binding SelectedImageSourceKey}" IsEditable="True" Margin="0,4,0,8"/>
         <TextBlock Text="动态图像输入名" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding ImageInputName}" Margin="0,4,0,8"/>
         <TextBlock Text="OK 输出名（可留空）" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding OkOutputName}" Margin="0,4,0,10"/>
         <WrapPanel><Button Content="加载 Solution" Command="{Binding LoadSolutionCommand}" Style="{StaticResource PrimaryButton}"/><Button Content="打开 VM 调试窗口" Click="OpenVisionMasterDebug_Click"/><Button Content="测试运行" Command="{Binding RunCommand}"/><Button Content="关闭" Command="{Binding CloseSolutionCommand}"/></WrapPanel>
@@ -308,9 +553,14 @@
        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="13">
         <TextBlock Text="ToolBlock VPP" Foreground="{StaticResource MutedBrush}"/>
         <Grid Margin="0,4,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding VisionProToolBlockPath, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="浏览" Click="BrowseVpp_Click"/></Grid>
-        <TextBlock Text="测试图像（可选）" Foreground="{StaticResource MutedBrush}"/>
-        <Grid Margin="0,4,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding ImagePath, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="浏览" Click="BrowseImage_Click"/></Grid>
-        <TextBlock Text="流程图像来源（测试图像留空时使用）" Foreground="{StaticResource MutedBrush}"/><ComboBox ItemsSource="{Binding AvailableImageSources}" SelectedItem="{Binding SelectedImageSourceKey}" IsEditable="True" Margin="0,4,0,8"/>
+        <TextBlock Text="图像输入方式" Foreground="{StaticResource MutedBrush}"/>
+        <ComboBox SelectedValuePath="Tag" SelectedValue="{Binding VisualImageInputMode, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8"><ComboBoxItem Content="单文件 / 流程图像" Tag="SingleFile"/><ComboBoxItem Content="文件夹依次读取" Tag="FolderSequence"/></ComboBox>
+        <TextBlock Text="单张测试图像（为空时使用流程图像）" Foreground="{StaticResource MutedBrush}"/>
+        <Grid Margin="0,4,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding ImagePath, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="选择文件" Click="BrowseImage_Click"/></Grid>
+        <TextBlock Text="图像文件夹" Foreground="{StaticResource MutedBrush}"/>
+        <Grid Margin="0,4,0,4"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding VisualImageFolder, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="选择文件夹" Click="BrowseVisualFolder_Click"/><Button Grid.Column="2" Content="重置序列" Click="ResetVisualFolderSequence_Click"/></Grid>
+        <Grid Margin="0,2,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions><StackPanel Orientation="Horizontal"><CheckBox Content="包含子文件夹" IsChecked="{Binding VisualIncludeSubfolders}"/><CheckBox Content="读完后循环" IsChecked="{Binding VisualLoopFolder}" Margin="14,0,0,0"/></StackPanel><ComboBox Grid.Column="1" SelectedValuePath="Tag" SelectedValue="{Binding VisualFolderSort}"><ComboBoxItem Content="按名称升序" Tag="NameAscending"/><ComboBoxItem Content="按名称降序" Tag="NameDescending"/><ComboBoxItem Content="按修改时间升序" Tag="ModifiedAscending"/><ComboBoxItem Content="按修改时间降序" Tag="ModifiedDescending"/></ComboBox></Grid>
+        <TextBlock Text="流程图像来源（仅单文件模式且测试图像为空时使用）" Foreground="{StaticResource MutedBrush}"/><ComboBox ItemsSource="{Binding AvailableImageSources}" SelectedItem="{Binding SelectedImageSourceKey}" IsEditable="True" Margin="0,4,0,8"/>
         <TextBlock Text="图像输入名" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding VisionProImageInputName}" Margin="0,4,0,8"/>
         <TextBlock Text="OK 输出名" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding VisionProOkOutputName}" Margin="0,4,0,10"/>
         <WrapPanel><Button Content="打开 CogToolBlockEditV2" Click="OpenVisionProDebug_Click" Style="{StaticResource PrimaryButton}"/><Button Content="运行选中节点" Command="{Binding RunSelectedCommand}"/></WrapPanel>
@@ -320,9 +570,14 @@
        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="13">
         <TextBlock Text="External Procedure (.hdvp)" Foreground="{StaticResource MutedBrush}"/>
         <Grid Margin="0,4,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding HalconProcedurePath, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="浏览" Click="BrowseHalconProcedure_Click"/></Grid>
-        <TextBlock Text="测试图像（可选）" Foreground="{StaticResource MutedBrush}"/>
-        <Grid Margin="0,4,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding ImagePath, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="浏览" Click="BrowseImage_Click"/></Grid>
-        <TextBlock Text="流程图像来源（测试图像留空时使用）" Foreground="{StaticResource MutedBrush}"/><ComboBox ItemsSource="{Binding AvailableImageSources}" SelectedItem="{Binding SelectedImageSourceKey}" IsEditable="True" Margin="0,4,0,8"/>
+        <TextBlock Text="图像输入方式" Foreground="{StaticResource MutedBrush}"/>
+        <ComboBox SelectedValuePath="Tag" SelectedValue="{Binding VisualImageInputMode, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8"><ComboBoxItem Content="单文件 / 流程图像" Tag="SingleFile"/><ComboBoxItem Content="文件夹依次读取" Tag="FolderSequence"/></ComboBox>
+        <TextBlock Text="单张测试图像（为空时使用流程图像）" Foreground="{StaticResource MutedBrush}"/>
+        <Grid Margin="0,4,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding ImagePath, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="选择文件" Click="BrowseImage_Click"/></Grid>
+        <TextBlock Text="图像文件夹" Foreground="{StaticResource MutedBrush}"/>
+        <Grid Margin="0,4,0,4"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding VisualImageFolder, UpdateSourceTrigger=PropertyChanged}"/><Button Grid.Column="1" Content="选择文件夹" Click="BrowseVisualFolder_Click"/><Button Grid.Column="2" Content="重置序列" Click="ResetVisualFolderSequence_Click"/></Grid>
+        <Grid Margin="0,2,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions><StackPanel Orientation="Horizontal"><CheckBox Content="包含子文件夹" IsChecked="{Binding VisualIncludeSubfolders}"/><CheckBox Content="读完后循环" IsChecked="{Binding VisualLoopFolder}" Margin="14,0,0,0"/></StackPanel><ComboBox Grid.Column="1" SelectedValuePath="Tag" SelectedValue="{Binding VisualFolderSort}"><ComboBoxItem Content="按名称升序" Tag="NameAscending"/><ComboBoxItem Content="按名称降序" Tag="NameDescending"/><ComboBoxItem Content="按修改时间升序" Tag="ModifiedAscending"/><ComboBoxItem Content="按修改时间降序" Tag="ModifiedDescending"/></ComboBox></Grid>
+        <TextBlock Text="流程图像来源（仅单文件模式且测试图像为空时使用）" Foreground="{StaticResource MutedBrush}"/><ComboBox ItemsSource="{Binding AvailableImageSources}" SelectedItem="{Binding SelectedImageSourceKey}" IsEditable="True" Margin="0,4,0,8"/>
         <TextBlock Text="图像输入名" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding HalconImageInputName}" Margin="0,4,0,8"/>
         <TextBlock Text="OK 输出名（可留空）" Foreground="{StaticResource MutedBrush}"/><TextBox Text="{Binding HalconOkOutputName}" Margin="0,4,0,10"/>
         <TextBlock Text="控制参数请在节点参数表中添加 Input.参数名；过程声明 ResourceDirectory 时，框架会自动传入 HDVP 所在目录" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,10"/>
@@ -444,7 +699,7 @@
         </DataGrid>
         <WrapPanel><Button Content="+添加提取字段" Click="AddCommunicationTriggerField_Click" IsEnabled="{Binding IsTcpTriggerChannel}"/><Button Content="删除提取字段" Click="RemoveCommunicationTriggerField_Click" IsEnabled="{Binding IsTcpTriggerChannel}"/></WrapPanel>
         <TextBlock Text="分隔提取：字段序号从 0 开始；位置提取按解码字符计算；JSON 路径示例 Command、Data.Center1.X、Data.Trajectory[0].X。脚本可使用 Get&lt;string&gt;(&quot;CommunicationTrigger.字段名&quot;)。" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,5,0,0"/>
-        <TextBlock Text="可选配方切换" FontWeight="SemiBold" Margin="0,10,0,4"/>
+        <TextBlock Text="TCP 报文字段命令（兼容）" FontWeight="SemiBold" Margin="0,10,0,4"/>
         <Grid IsEnabled="{Binding IsTcpTriggerChannel}">
          <Grid.ColumnDefinitions><ColumnDefinition Width="105"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -452,7 +707,7 @@
          <TextBlock Grid.Row="1" Text="切换命令值" VerticalAlignment="Center"/><TextBox Grid.Row="1" Grid.Column="1" Text="{Binding RecipeSwitchCommandValue, UpdateSourceTrigger=PropertyChanged}" Margin="0,2"/>
          <TextBlock Grid.Row="2" Text="配方值字段" VerticalAlignment="Center"/><ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding AvailableTriggerMatchFields}" SelectedItem="{Binding RecipeSwitchValueField}" IsEditable="True" Margin="0,2"/>
         </Grid>
-        <TextBlock Text="配方值可匹配型号名称、产品编码，或使用从 0 开始的型号序号。命令/值字段留空时禁用此功能。" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        <TextBlock Text="这里保留流程内 TCP 字段命令兼容。所有协议共用的工程切换请在“项目 → 工程模式映射”中配置全局触发器。" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
         <TextBlock Text="TCP 文本字段模式会合并为一帧；JSON 模式把每行“JSON路径”组装成嵌套对象。勾选常量可发送 Command、Result 等固定值；$Now/$UtcNow 可作为动态时间数据源。" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,5,0,0"/>
         <WrapPanel Margin="0,8,0,0"><Button Content="单次运行" Command="{Binding RunAllCommand}" Style="{StaticResource PrimaryButton}"/><Button Content="连续运行" Command="{Binding RunContinuousCommand}"/><Button Content="启动通信触发" Command="{Binding RunCommunicationTriggerCommand}"/><Button Content="停止" Command="{Binding StopCommand}"/></WrapPanel>
        </StackPanel></ScrollViewer>
@@ -460,29 +715,32 @@
      </TabControl>
     </Border>
    </Grid>
-   <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch"/>
-   <Border Grid.Row="2" Background="{StaticResource PanelBrush}" CornerRadius="6" BorderBrush="#BFDBFE" BorderThickness="1">
+    <GridSplitter x:Name="RuntimeLogSplitter" Grid.Row="1" Style="{StaticResource RowWorkspaceSplitter}" ToolTip="拖动调整运行日志高度"/>
+    <Border Grid.Row="2" Background="{StaticResource PanelBrush}" CornerRadius="6" BorderBrush="#BFDBFE" BorderThickness="1" ClipToBounds="True">
     <DockPanel><TextBlock DockPanel.Dock="Top" Text="运行日志" FontWeight="SemiBold" Padding="12,8"/><DataGrid ItemsSource="{Binding Logs}" IsReadOnly="True" AutoGenerateColumns="False" Background="#FFFFFF" Foreground="#0F172A" RowBackground="#FFFFFF" AlternatingRowBackground="#F3F9FF"><DataGrid.Columns><DataGridTextColumn Header="时间" Binding="{Binding Time}" Width="110"/><DataGridTextColumn Header="级别" Binding="{Binding Level}" Width="80"/><DataGridTextColumn Header="消息" Binding="{Binding DisplayMessage}" Width="*"/></DataGrid.Columns></DataGrid></DockPanel>
    </Border>
   </Grid>
   <Border Grid.Row="3" Background="#DFF2FF" BorderBrush="#B9DDF8" BorderThickness="0,1,0,0" Padding="12,0">
    <Grid>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <TextBlock Text="{Binding ProjectStatusText}" Foreground="#335C81" VerticalAlignment="Center"/>
     <Border Grid.Column="1" Background="#FFFFFF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="11" Padding="9,2" Margin="6,0">
      <TextBlock Text="{Binding PlatformMessageDisplay}" Foreground="#0369A1" VerticalAlignment="Center"/>
     </Border>
-    <Border Grid.Column="2" Background="#E0F2FE" BorderBrush="#7DD3FC" BorderThickness="1" CornerRadius="11" Padding="9,2" Margin="6,0">
+    <Border x:Name="DeviceHealthStatusBadge" Grid.Column="2" Background="{Binding DeviceHealth.SummaryColorHex}" BorderBrush="#FFFFFF" BorderThickness="1" CornerRadius="11" Padding="9,2" Margin="3,0" ToolTip="{Binding DeviceHealth.SummaryText}">
+     <TextBlock Text="{Binding DeviceHealth.SummaryText}" Foreground="White" FontWeight="SemiBold" MaxWidth="440" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    </Border>
+    <Border Grid.Column="3" Background="#E0F2FE" BorderBrush="#7DD3FC" BorderThickness="1" CornerRadius="11" Padding="9,2" Margin="6,0">
      <TextBlock Text="{Binding RunStateDisplay}" Foreground="#047857" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </Border>
-    <TextBlock Grid.Column="3" Text="{Binding CurrentFlowStatusText}" Foreground="#64748B" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-    <Border Grid.Column="4" Background="{Binding CpuUsageBackground}" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="10,0,3,0">
+    <TextBlock Grid.Column="4" Text="{Binding CurrentFlowStatusText}" Foreground="#64748B" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+    <Border Grid.Column="5" Background="{Binding CpuUsageBackground}" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="10,0,3,0">
      <TextBlock Text="{Binding CpuUsageText}" Foreground="{Binding CpuUsageForeground}" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </Border>
-    <Border Grid.Column="5" Background="{Binding MemoryUsageBackground}" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="3,0">
+    <Border Grid.Column="6" Background="{Binding MemoryUsageBackground}" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="3,0">
      <TextBlock Text="{Binding MemoryUsageText}" Foreground="{Binding MemoryUsageForeground}" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </Border>
-    <TextBlock Grid.Column="6" Text="{Binding CurrentTimeText}" Foreground="#335C81" Margin="14,0,0,0" VerticalAlignment="Center"/>
+    <TextBlock Grid.Column="7" Text="{Binding CurrentTimeText}" Foreground="#335C81" Margin="14,0,0,0" VerticalAlignment="Center"/>
    </Grid>
   </Border>
  </Grid>

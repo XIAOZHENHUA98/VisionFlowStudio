@@ -5,6 +5,18 @@ using VisionFlowStudio.Core;
 
 namespace VisionFlowStudio.Cameras
 {
+    public sealed class CameraConnectionSnapshot
+    {
+        public string Vendor { get; set; }
+        public string DeviceId { get; set; }
+        public bool HasSession { get; set; }
+        public bool IsConnected { get; set; }
+        public string DisplayName { get; set; }
+        public string SerialNumber { get; set; }
+        public string IpAddress { get; set; }
+        public string Description { get; set; }
+    }
+
     public sealed class CameraRegistry : IDisposable
     {
         private const string KeySeparator = "";
@@ -46,6 +58,34 @@ namespace VisionFlowStudio.Cameras
         {
             ICameraProvider provider;
             return _discoveryProviders.TryGetValue(vendor ?? string.Empty, out provider) ? provider : null;
+        }
+
+        public CameraConnectionSnapshot GetConnectionSnapshot(string vendor, string deviceId)
+        {
+            var normalizedVendor = (vendor ?? string.Empty).Trim();
+            var normalizedDeviceId = (deviceId ?? string.Empty).Trim();
+            lock (_sync)
+            {
+                ICameraProvider provider;
+                var hasSession = _deviceProviders.TryGetValue(CreateDeviceKey(normalizedVendor, normalizedDeviceId), out provider);
+                if (!hasSession)
+                {
+                    string connectedDeviceId;
+                    if (_legacyConnectedDeviceIds.TryGetValue(normalizedVendor, out connectedDeviceId) &&
+                        string.Equals(connectedDeviceId, normalizedDeviceId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        provider = Get(normalizedVendor);
+                        hasSession = provider != null;
+                    }
+                }
+                return CreateConnectionSnapshot(normalizedVendor, normalizedDeviceId, provider, hasSession);
+            }
+        }
+
+        public bool TryGetConnectionSnapshot(string vendor, string deviceId, out CameraConnectionSnapshot snapshot)
+        {
+            snapshot = GetConnectionSnapshot(vendor, deviceId);
+            return snapshot.HasSession;
         }
 
         public ICameraProvider Connect(string vendor, string deviceId)
@@ -149,6 +189,38 @@ namespace VisionFlowStudio.Cameras
         private static string CreateDeviceKey(string vendor, string deviceId)
         {
             return (vendor ?? string.Empty).Trim() + KeySeparator + (deviceId ?? string.Empty).Trim();
+        }
+
+        private static CameraConnectionSnapshot CreateConnectionSnapshot(string vendor, string deviceId, ICameraProvider provider, bool hasSession)
+        {
+            var snapshot = new CameraConnectionSnapshot
+            {
+                Vendor = vendor ?? string.Empty,
+                DeviceId = deviceId ?? string.Empty,
+                HasSession = hasSession,
+                Description = hasSession ? "相机会话离线" : "未建立相机会话"
+            };
+            if (!hasSession || provider == null) return snapshot;
+            try
+            {
+                snapshot.IsConnected = provider.IsConnected;
+                var actual = provider.ConnectedDevice;
+                if (actual != null)
+                {
+                    snapshot.Vendor = string.IsNullOrWhiteSpace(actual.Vendor) ? snapshot.Vendor : actual.Vendor;
+                    snapshot.DeviceId = string.IsNullOrWhiteSpace(actual.DeviceId) ? snapshot.DeviceId : actual.DeviceId;
+                    snapshot.DisplayName = actual.DisplayName ?? string.Empty;
+                    snapshot.SerialNumber = actual.SerialNumber ?? string.Empty;
+                    snapshot.IpAddress = actual.IpAddress ?? string.Empty;
+                }
+                snapshot.Description = snapshot.IsConnected ? "相机在线" : "相机会话离线";
+            }
+            catch (Exception ex)
+            {
+                snapshot.IsConnected = false;
+                snapshot.Description = "相机状态不可用：" + ex.Message;
+            }
+            return snapshot;
         }
 
         private static void ValidateConnectedDevice(ICameraProvider provider, string vendor, string requestedDeviceId)

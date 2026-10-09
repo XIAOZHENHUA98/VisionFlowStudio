@@ -97,7 +97,7 @@ namespace VisionFlowStudio.App
                 }                if (Is(type, RuntimeControlTypes.Statistics))
                 {
                     if (_valueText != null)
-                        _valueText.Text = string.Format(CultureInfo.CurrentCulture, "总数 {0}\nOK {1}   NG {2}   Error {3}\n良率 {4:0.00}%",
+                        _valueText.Text = string.Format(CultureInfo.CurrentCulture, LocalizationService.T("总数 {0}\nOK {1}   NG {2}   Error {3}\n良率 {4:0.00}%"),
                             _viewModel.RuntimeTotalCount, _viewModel.RuntimeOkCount, _viewModel.RuntimeNgCount, _viewModel.RuntimeErrorCount, _viewModel.RuntimeYieldRate);
                     return;
                 }
@@ -166,17 +166,17 @@ namespace VisionFlowStudio.App
             if (Is(type, "TextInput", "NumericInput") && _textInput != null)
             {
                 _textInput.IsReadOnly = !canEdit;
-                _textInput.ToolTip = canEdit ? null : "操作员权限：参数只读，请使用右上角权限按钮解锁。";
+                _textInput.ToolTip = canEdit ? null : LocalizationService.T("操作员权限：参数只读，请使用右上角权限按钮解锁。");
             }
             if (Is(type, "Toggle") && _toggle != null)
             {
                 _toggle.IsEnabled = canEdit;
-                _toggle.ToolTip = canEdit ? null : "操作员权限：参数只读，请使用右上角权限按钮解锁。";
+                _toggle.ToolTip = canEdit ? null : LocalizationService.T("操作员权限：参数只读，请使用右上角权限按钮解锁。");
             }
             if (Is(type, "ComboBox") && _combo != null)
             {
                 _combo.IsEnabled = canEdit;
-                _combo.ToolTip = canEdit ? null : "操作员权限：参数只读，请使用右上角权限按钮解锁。";
+                _combo.ToolTip = canEdit ? null : LocalizationService.T("操作员权限：参数只读，请使用右上角权限按钮解锁。");
             }
         }
 
@@ -303,7 +303,7 @@ namespace VisionFlowStudio.App
             }
             else if (Is(type, RuntimeControlTypes.GroupBox))
             {
-                body = new GroupBox { Header = _definition.Title, Content = AdaptiveText(Text(_definition.Text)) };
+                body = new GroupBox { Header = LocalizationService.TDynamic(_definition.Title), Content = AdaptiveText(Text(_definition.Text)) };
             }
             else if (Is(type, "Panel"))
             {
@@ -371,8 +371,9 @@ namespace VisionFlowStudio.App
             var ng = !ok && (normalized == "NG" || normalized == "FALSE" || normalized == "0");
             _statusBorder.Background = error ? Brush("#DC2626", "#DC2626") : ng ? Brush("#EA580C", "#EA580C") : ok ? Brush("#059669", "#059669") : Brush("#334155", "#334155");
             var detail = string.IsNullOrWhiteSpace(_definition.SecondaryBindingKey) ? null : _viewModel.ResolveRuntimeValue(_definition.SecondaryBindingKey);
-            _valueText.Text = string.IsNullOrWhiteSpace(text) ? "READY" : text;
-            if (detail != null && !string.IsNullOrWhiteSpace(Convert.ToString(detail, CultureInfo.CurrentCulture))) _valueText.Text += Environment.NewLine + Convert.ToString(detail, CultureInfo.CurrentCulture);
+            _valueText.Text = string.IsNullOrWhiteSpace(text) ? "READY" : LocalizationService.TDynamic(text);
+            if (detail != null && !string.IsNullOrWhiteSpace(Convert.ToString(detail, CultureInfo.CurrentCulture)))
+                _valueText.Text += Environment.NewLine + LocalizationService.TDynamic(Convert.ToString(detail, CultureInfo.CurrentCulture));
         }
 
         private void RefreshGrid(string type)
@@ -489,7 +490,7 @@ namespace VisionFlowStudio.App
         {
             return new TextBlock
             {
-                Text = text ?? string.Empty,
+                Text = LocalizationService.TDynamic(text ?? string.Empty),
                 Foreground = Brush(_definition.Foreground, "#E2E8F0"),
                 FontSize = EffectiveFontSize(),
                 TextWrapping = TextWrapping.NoWrap,

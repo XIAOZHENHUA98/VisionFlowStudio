@@ -7,6 +7,7 @@ namespace VisionFlowStudio.App
         public string Header { get; set; }
         public string Kind { get; set; }
         public object Model { get; set; }
+        public DeviceHealthEntry DeviceHealth { get; set; }
         public bool IsExpanded { get; set; } = true;
         public ObservableCollection<ProjectTreeNodeViewModel> Children { get; private set; } =
             new ObservableCollection<ProjectTreeNodeViewModel>();

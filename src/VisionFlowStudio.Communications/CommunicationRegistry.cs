@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Ports;
@@ -44,6 +45,23 @@ namespace VisionFlowStudio.Communications
         public object Value { get; set; }
     }
 
+    public sealed class CommunicationConnectionSnapshot
+    {
+        public string Name { get; set; }
+        public string Protocol { get; set; }
+        public bool IsEnabled { get; set; }
+        public bool HasSession { get; set; }
+        public bool ConfigurationMatches { get; set; }
+        public bool IsReady { get; set; }
+        public bool IsListening { get; set; }
+        public bool IsConnected { get; set; }
+        public int ConnectedClientCount { get; set; }
+        public int QueuedMessageCount { get; set; }
+        public long DroppedMessageCount { get; set; }
+        public string LastError { get; set; }
+        public string Description { get; set; }
+    }
+
     public sealed class CommunicationRegistry : IDisposable
     {
         public Func<string, object> RuntimeValueProvider { get; set; }
@@ -51,14 +69,30 @@ namespace VisionFlowStudio.Communications
 
         private sealed class Session
         {
+            public string Name;
+            public string Protocol;
             public string Fingerprint;
             public object Device;
             public bool IsSerial;
             public bool IsTcpText;
         }
 
+        private sealed class TcpTransportState
+        {
+            public bool IsReady;
+            public bool IsListening;
+            public bool IsConnected;
+            public int ConnectedClientCount;
+            public int QueuedMessageCount;
+            public long DroppedMessageCount;
+            public string LastError;
+            public string Description;
+        }
+
         private sealed class TcpTextTransport : IDisposable
         {
+            private const int MaxQueuedMessages = 1000;
+
             private sealed class ReceivedMessage
             {
                 public string Text;
@@ -82,6 +116,7 @@ namespace VisionFlowStudio.Communications
             private readonly bool _lengthPrefixBigEndian;
             private readonly int _maxFrameBytes;
             private readonly ConcurrentQueue<ReceivedMessage> _messages = new ConcurrentQueue<ReceivedMessage>();
+            private readonly object _messagesSync = new object();
             private readonly List<TcpClient> _clients = new List<TcpClient>();
             private readonly Dictionary<TcpClient, string> _connectionIds = new Dictionary<TcpClient, string>();
             private readonly Dictionary<string, ConnectionLease> _connectionLeases = new Dictionary<string, ConnectionLease>(StringComparer.OrdinalIgnoreCase);
@@ -92,6 +127,8 @@ namespace VisionFlowStudio.Communications
             private TcpClient _client;
             private volatile bool _disposed;
             private volatile string _lastError;
+            private string _lastWarning;
+            private long _droppedMessageCount;
 
             public TcpTextTransport(CommunicationDefinition config, Func<string, object> runtimeValueProvider, ICommunicationCommandProcessor commandProcessor)
             {
@@ -121,20 +158,58 @@ namespace VisionFlowStudio.Communications
                 return string.Format("{0}:{1} 连接成功", _config.Host, _config.Port);
             }
 
+            public TcpTransportState GetStatusSnapshot()
+            {
+                var state = new TcpTransportState();
+                if (IsServer)
+                {
+                    lock (_clientsSync) state.ConnectedClientCount = _clients.Count;
+                    state.IsListening = !_disposed && _listener != null;
+                    state.IsReady = state.IsListening;
+                    state.IsConnected = state.ConnectedClientCount > 0;
+                    state.Description = state.IsListening
+                        ? string.Format("TCP 服务端 {0}:{1} 正在监听，{2} 个客户端", NormalizeServerHost(_config.Host), _config.Port, state.ConnectedClientCount)
+                        : string.Format("TCP 服务端 {0}:{1} 未监听", NormalizeServerHost(_config.Host), _config.Port);
+                }
+                else
+                {
+                    state.IsConnected = !_disposed && IsConnected(_client);
+                    state.IsReady = state.IsConnected;
+                    state.ConnectedClientCount = state.IsConnected ? 1 : 0;
+                    state.Description = state.IsConnected
+                        ? string.Format("TCP 客户端已连接 {0}:{1}", _config.Host, _config.Port)
+                        : string.Format("TCP 客户端未连接 {0}:{1}", _config.Host, _config.Port);
+                }
+                lock (_messagesSync) state.QueuedMessageCount = _messages.Count;
+                state.DroppedMessageCount = Interlocked.Read(ref _droppedMessageCount);
+                state.LastError = _lastError ?? string.Empty;
+                return state;
+            }
+
             public bool TryDequeue(out string message, out string connectionId)
             {
                 ReceivedMessage received;
-                if (_messages.TryDequeue(out received))
+                lock (_messagesSync)
                 {
-                    message = received.Text; connectionId = received.ConnectionId; return true;
+                    if (_messages.TryDequeue(out received))
+                    {
+                        message = received.Text; connectionId = received.ConnectionId; return true;
+                    }
                 }
                 message = null; connectionId = null; return false;
             }
 
             public string GetReceiveError()
             {
-                if (IsServer || !_disposed && IsConnected(_client)) return null;
-                return string.IsNullOrWhiteSpace(_lastError) ? "TCP 客户端连接已断开" : _lastError;
+                if (IsServer) return Interlocked.Exchange(ref _lastError, null);
+                if (!_disposed && IsConnected(_client)) return null;
+                var error = Interlocked.Exchange(ref _lastError, null);
+                return string.IsNullOrWhiteSpace(error) ? "TCP 客户端连接已断开" : error;
+            }
+
+            public string GetReceiveWarning()
+            {
+                return Interlocked.Exchange(ref _lastWarning, null);
             }
 
             public int Send(string message, string connectionId = null)
@@ -254,9 +329,9 @@ namespace VisionFlowStudio.Communications
                     if (!token.IsCancellationRequested && !IsServer) _lastError = "TCP 客户端连接已由远端关闭";
                 }
                 catch (ObjectDisposedException) { }
-                catch (IOException ex) { if (!token.IsCancellationRequested) _lastError = ex.Message; }
-                catch (SocketException ex) { if (!token.IsCancellationRequested) _lastError = ex.Message; }
-                catch (Exception ex) { if (!token.IsCancellationRequested) _lastError = ex.Message; }
+                catch (IOException ex) { if (!token.IsCancellationRequested) RecordReceiveError(client, ex.Message); }
+                catch (SocketException ex) { if (!token.IsCancellationRequested) RecordReceiveError(client, ex.Message); }
+                catch (Exception ex) { if (!token.IsCancellationRequested) RecordReceiveError(client, ex.Message); }
                 finally
                 {
                     pending.Dispose();
@@ -290,6 +365,7 @@ namespace VisionFlowStudio.Communications
                 var data = pending.ToArray();
                 if (string.IsNullOrEmpty(_receiveTerminator))
                 {
+                    EnsureFrameWithinLimit(data.Length);
                     if (data.Length > 0) HandleReceivedMessage(_encoding.GetString(data), sourceClient);
                     pending.SetLength(0);
                     return;
@@ -300,10 +376,38 @@ namespace VisionFlowStudio.Communications
                 {
                     var index = IndexOf(data, terminator, offset);
                     if (index < 0) break;
+                    EnsureFrameWithinLimit(index - offset);
                     HandleReceivedMessage(_encoding.GetString(data, offset, index - offset), sourceClient);
                     offset = index + terminator.Length;
                 }
+                var retainedLength = data.Length - offset;
+                var partialTerminatorLength = GetPartialTerminatorLength(data, offset, terminator);
+                var pendingFrameLength = retainedLength - partialTerminatorLength;
+                EnsureFrameWithinLimit(pendingFrameLength);
                 RetainBytes(pending, data, offset);
+            }
+
+            private void EnsureFrameWithinLimit(int frameLength)
+            {
+                if (frameLength > _maxFrameBytes)
+                    throw new InvalidOperationException(string.Format("TCP 结束符帧长度 {0} 超过上限 {1} 字节", frameLength, _maxFrameBytes));
+            }
+
+            private static int GetPartialTerminatorLength(byte[] data, int offset, byte[] terminator)
+            {
+                var available = data.Length - offset;
+                var maximum = Math.Min(Math.Max(0, terminator.Length - 1), available);
+                for (var length = maximum; length > 0; length--)
+                {
+                    var start = data.Length - length;
+                    var matched = true;
+                    for (var index = 0; index < length; index++)
+                    {
+                        if (data[start + index] != terminator[index]) { matched = false; break; }
+                    }
+                    if (matched) return length;
+                }
+                return 0;
             }
 
             private void ExtractLengthPrefixedMessages(MemoryStream pending, TcpClient sourceClient)
@@ -371,9 +475,31 @@ namespace VisionFlowStudio.Communications
                 if (TryProcessCommand(message ?? string.Empty, sourceClient)) return;
                 if (TryAutoRespond(message ?? string.Empty, sourceClient)) return;
                 var connectionId = GetConnectionId(sourceClient);
-                _messages.Enqueue(new ReceivedMessage { Text = message ?? string.Empty, ConnectionId = connectionId });
-                ReceivedMessage discarded;
-                while (_messages.Count > 1000) _messages.TryDequeue(out discarded);
+                var dropped = 0;
+                long droppedTotal = 0;
+                lock (_messagesSync)
+                {
+                    _messages.Enqueue(new ReceivedMessage { Text = message ?? string.Empty, ConnectionId = connectionId });
+                    ReceivedMessage discarded;
+                    while (_messages.Count > MaxQueuedMessages && _messages.TryDequeue(out discarded)) dropped++;
+                    if (dropped > 0) droppedTotal = _droppedMessageCount += dropped;
+                }
+                if (dropped > 0)
+                {
+                    var warning = string.Format("TCP 接收队列超过 {0} 条，本次丢弃 {1} 条最旧消息，累计丢弃 {2} 条", MaxQueuedMessages, dropped, droppedTotal);
+                    Interlocked.Exchange(ref _lastWarning, warning);
+                    Trace.TraceWarning(warning);
+                }
+            }
+
+            private void RecordReceiveError(TcpClient client, string message)
+            {
+                var connectionId = GetConnectionId(client);
+                var detail = string.IsNullOrWhiteSpace(connectionId)
+                    ? "TCP 接收失败：" + message
+                    : string.Format("TCP 连接 {0} 接收失败：{1}", connectionId, message);
+                Interlocked.Exchange(ref _lastError, detail);
+                Trace.TraceError(detail);
             }
 
             private bool TryProcessCommand(string message, TcpClient sourceClient)
@@ -656,6 +782,66 @@ namespace VisionFlowStudio.Communications
             return config != null && string.Equals(config.Protocol, "TCP/IP Server", StringComparison.OrdinalIgnoreCase);
         }
 
+        public CommunicationConnectionSnapshot GetConnectionSnapshot(CommunicationDefinition config)
+        {
+            if (config == null)
+                return new CommunicationConnectionSnapshot
+                {
+                    Name = string.Empty,
+                    Protocol = string.Empty,
+                    ConfigurationMatches = true,
+                    Description = "未配置通信通道"
+                };
+
+            var name = config.Name ?? string.Empty;
+            lock (_sync)
+            {
+                Session session;
+                if (!_sessions.TryGetValue(name, out session))
+                    return new CommunicationConnectionSnapshot
+                    {
+                        Name = name,
+                        Protocol = config.Protocol ?? string.Empty,
+                        IsEnabled = config.Enabled,
+                        ConfigurationMatches = true,
+                        Description = config.Enabled ? "未建立通信会话" : "通信通道已禁用"
+                    };
+                var matches = string.Equals(session.Fingerprint, GetFingerprint(config), StringComparison.Ordinal);
+                return CreateConnectionSnapshot(session, config.Enabled, matches);
+            }
+        }
+
+        public CommunicationConnectionSnapshot GetConnectionSnapshotByName(string name)
+        {
+            var key = name ?? string.Empty;
+            lock (_sync)
+            {
+                Session session;
+                return _sessions.TryGetValue(key, out session)
+                    ? CreateConnectionSnapshot(session, true, true)
+                    : new CommunicationConnectionSnapshot
+                    {
+                        Name = key,
+                        Protocol = string.Empty,
+                        IsEnabled = true,
+                        ConfigurationMatches = true,
+                        Description = "未建立通信会话"
+                    };
+            }
+        }
+
+        public bool TryGetConnectionSnapshot(CommunicationDefinition config, out CommunicationConnectionSnapshot snapshot)
+        {
+            snapshot = GetConnectionSnapshot(config);
+            return snapshot.HasSession;
+        }
+
+        public bool TryGetConnectionSnapshot(string name, out CommunicationConnectionSnapshot snapshot)
+        {
+            snapshot = GetConnectionSnapshotByName(name);
+            return snapshot.HasSession;
+        }
+
         public CommunicationOperationResult TestConnection(CommunicationDefinition config)
         {
             try
@@ -832,7 +1018,14 @@ namespace VisionFlowStudio.Communications
                 if (transport.TryDequeue(out message, out connectionId))
                     return new CommunicationOperationResult { Success = true, HasValue = true, Value = message, ConnectionId = connectionId, Message = config.Name + " 接收：" + message };
                 var error = transport.GetReceiveError();
-                if (!string.IsNullOrWhiteSpace(error)) { Invalidate(config.Name); return new CommunicationOperationResult { Success = false, Message = error }; }
+                if (!string.IsNullOrWhiteSpace(error))
+                {
+                    if (!transport.IsServer) Invalidate(config.Name);
+                    return new CommunicationOperationResult { Success = false, Message = error };
+                }
+                var warning = transport.GetReceiveWarning();
+                if (!string.IsNullOrWhiteSpace(warning))
+                    return new CommunicationOperationResult { Success = true, HasValue = false, Message = warning };
                 return new CommunicationOperationResult { Success = true, HasValue = false, Message = "等待 TCP/IP 消息" };
             }
             catch (Exception ex) { return new CommunicationOperationResult { Success = false, Message = ex.Message }; }
@@ -846,8 +1039,51 @@ namespace VisionFlowStudio.Communications
                 Session existing; var fingerprint = GetFingerprint(config); var key = config.Name ?? string.Empty;
                 if (_sessions.TryGetValue(key, out existing) && existing.Fingerprint == fingerprint) return existing;
                 if (existing != null) { Close(existing); _sessions.Remove(key); }
-                var session = Create(config); session.Fingerprint = fingerprint; _sessions[key] = session; return session;
+                var session = Create(config);
+                session.Name = key;
+                session.Protocol = config.Protocol ?? string.Empty;
+                session.Fingerprint = fingerprint;
+                _sessions[key] = session;
+                return session;
             }
+        }
+
+        private static CommunicationConnectionSnapshot CreateConnectionSnapshot(Session session, bool enabled, bool configurationMatches)
+        {
+            if (session == null)
+                return new CommunicationConnectionSnapshot { IsEnabled = enabled, ConfigurationMatches = configurationMatches, Description = "未建立通信会话" };
+
+            var result = new CommunicationConnectionSnapshot
+            {
+                Name = session.Name ?? string.Empty,
+                Protocol = session.Protocol ?? string.Empty,
+                IsEnabled = enabled,
+                HasSession = true,
+                ConfigurationMatches = configurationMatches
+            };
+            var tcp = session.Device as TcpTextTransport;
+            if (tcp != null)
+            {
+                var state = tcp.GetStatusSnapshot();
+                result.IsReady = enabled && configurationMatches && state.IsReady;
+                result.IsListening = state.IsListening;
+                result.IsConnected = enabled && configurationMatches && state.IsConnected;
+                result.ConnectedClientCount = state.ConnectedClientCount;
+                result.QueuedMessageCount = state.QueuedMessageCount;
+                result.DroppedMessageCount = state.DroppedMessageCount;
+                result.LastError = state.LastError ?? string.Empty;
+                result.Description = state.Description ?? string.Empty;
+                return result;
+            }
+
+            result.IsReady = enabled && configurationMatches && session.Device != null;
+            result.IsConnected = result.IsReady;
+            result.ConnectedClientCount = result.IsConnected ? 1 : 0;
+            result.LastError = string.Empty;
+            result.Description = result.IsReady
+                ? (string.IsNullOrWhiteSpace(result.Protocol) ? "通信会话已就绪" : result.Protocol + " 会话已就绪")
+                : "通信会话未就绪";
+            return result;
         }
 
         private void Invalidate(string name)

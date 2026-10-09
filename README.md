@@ -23,6 +23,7 @@ VisionFlow Studio 是一个面向工业检测项目的桌面流程平台，基�
 - VisionMaster：加载 `.sol`、选择流程、传入动态图像并读取公开输出。
 - VisionPro：加载 `.vpp` CogToolBlock、设置图像输入、运行并读取基础类型输出。
 - HALCON：运行 `.hdvp` 外部过程，支持 iconic/control 输入输出、内置脚本编辑以及同目录资源解析。
+- VisionMaster、VisionPro、HALCON 均支持上游流程图像、单张离线图和按名称/修改时间排序的文件夹序列；每个节点独立维护读取位置，可循环或手动重置。
 - VisionMaster 与 VisionPro 作为可选平台模块加载；未安装某个平台时，其余主程序能力仍可独立初始化。
 - C# 高级脚本支持完整类、节点输入输出、外部 DLL、`using`、编译诊断、自动完成和参数提示。
 
@@ -55,10 +56,11 @@ VisionFlow Studio 是一个面向工业检测项目的桌面流程平台，基�
 - 支持 JSONPath 字段提取、固定值/动态值结果组装、自动应答和请求连接定向回包。
 - 多个流程可共享同一个 TCP Server，并根据报文内容选择唯一命中的流程。
 - 支持断线重连后的安全结果回传；多个候选连接时拒绝误投。
-- `SetMode` 可按全局工程模式映射加载完整项目，同时保留 TCP 传输和全局通信定义。
+- 工程切换使用全局、协议无关的模式映射；TCP/IP 兼容 `SetMode / RecipeMode` JSON 命令。
+- Siemens S7Net、Mitsubishi MC ASCII、Modbus TCP/RTU、Omron FINS TCP、Allen-Bradley EtherNet/IP 可从指定地址读取模式 ID。例如配置 `DB7.0 / Int16` 后，PLC 写入 `1` 即切换到模式 1。
 - `QueryStatus` 返回 Ready、Busy、Message、ProjectName 和当前 RecipeMode。
 
-工程模式映射示例见 [ProjectModeCatalog.example.json](VisionPrograms/ProjectModeCatalog.example.json)。映射文件不保存项目密码；无人值守切换使用系统设置中由 Windows 当前用户保护的密码。
+在“项目 → 工程模式映射”中配置映射及全局工程切换触发器。地址型协议会直接把读取值作为模式 ID；TCP/IP 通道会保持在线并处理 `SetMode`。工程切换独立于单个流程的运行触发，不需要拆分 TCP JSON 字段。示例见 [ProjectModeCatalog.example.json](VisionPrograms/ProjectModeCatalog.example.json)。映射文件不保存项目密码；无人值守切换使用系统设置中由 Windows 当前用户保护的密码。
 
 ### 图像与生产运行界面
 
@@ -75,6 +77,7 @@ VisionFlow Studio 是一个面向工业检测项目的桌面流程平台，基�
 - WPF 三栏工作区，主要区域支持拖动调整。
 - 工业风格确认窗口、统一应用图标、独立“关于”窗口和中英文即时切换。
 - 完整用户手册同时提供 HTML 和 CHM；主窗口按 F1 可直接打开。
+- 界面运行日志异步按日写入 `RunData/Logs/VisionFlowStudio_yyyyMMdd.log`（UTF-8）；界面仍保留最近 300 条。
 - 主窗口快捷键：
 
 | 快捷键 | 功能 |
@@ -204,6 +207,7 @@ The platform can integrate VisionMaster 4.4, VisionPro 7.3, HALCON 18.11, Basler
 - VisionMaster: load `.sol` solutions, select procedures, provide dynamic image inputs, and read published outputs.
 - VisionPro: load `.vpp` CogToolBlocks, assign image inputs, execute tools, and read primitive outputs.
 - HALCON: execute `.hdvp` external procedures with iconic/control inputs and outputs, built-in script editing, and automatic sidecar-resource resolution.
+- VisionMaster, VisionPro, and HALCON accept upstream flow images, one offline image, or a folder sequence sorted by name or modification time. Each node keeps its own cursor and supports looping or manual reset.
 - VisionMaster and VisionPro are loaded as optional platform modules, allowing the rest of the application to initialize when one platform is unavailable.
 - Advanced C# scripting supports full classes, node inputs and outputs, external DLLs, `using` directives, compilation diagnostics, completion, and signature help.
 
@@ -236,10 +240,11 @@ See the [lighting controller SDK integration guide](docs/光源控制器SDK集�
 - JSONPath field extraction, constant/dynamic result composition, automatic responses, and replies routed to the requesting connection.
 - Multiple workflows can share one TCP server and select exactly one workflow from message content.
 - Safe result delivery after reconnection; ambiguous connection candidates are rejected to prevent misrouting.
-- `SetMode` loads a complete project through the global project-mode catalog while preserving TCP transport and global communication definitions.
+- Project switching uses a global, protocol-neutral mode catalog. TCP/IP remains compatible with the `SetMode / RecipeMode` JSON command.
+- Siemens S7Net, Mitsubishi MC ASCII, Modbus TCP/RTU, Omron FINS TCP, and Allen-Bradley EtherNet/IP can read the mode ID from a configured address. For example, with `DB7.0 / Int16`, writing `1` switches to mode 1.
 - `QueryStatus` returns Ready, Busy, Message, ProjectName, and the active RecipeMode.
 
-See [ProjectModeCatalog.example.json](VisionPrograms/ProjectModeCatalog.example.json) for a mapping example. The catalog never stores project passwords. Unattended switching uses the password protected for the current Windows user in System Settings.
+Configure both the mappings and the global project-switch trigger under Project → Project Mode Mapping. Address-based protocols use the value read from the configured address directly as the mode ID; a TCP/IP channel remains online and processes `SetMode`. Project switching is independent of any single workflow trigger and does not require TCP field extraction. See [ProjectModeCatalog.example.json](VisionPrograms/ProjectModeCatalog.example.json) for an example. The catalog never stores project passwords. Unattended switching uses the password protected for the current Windows user in System Settings.
 
 ### Imaging and production dashboards
 
@@ -256,6 +261,7 @@ See [ProjectModeCatalog.example.json](VisionPrograms/ProjectModeCatalog.example.
 - Resizable WPF three-pane workspace.
 - Application-themed confirmation dialogs, consistent application icons, a dedicated About window, and live Chinese/English switching.
 - HTML and CHM user documentation, available from Help → User Manual or by pressing F1.
+- Runtime messages are asynchronously persisted as daily UTF-8 files under `RunData/Logs/VisionFlowStudio_yyyyMMdd.log`; the UI still keeps the latest 300 entries.
 - Main-window shortcuts:
 
 | Shortcut | Action |

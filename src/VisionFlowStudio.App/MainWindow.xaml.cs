@@ -1,5 +1,6 @@
 ﻿using Microsoft.Win32;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Diagnostics;
@@ -30,6 +31,7 @@ namespace VisionFlowStudio.App
         private bool _autoSaveInProgress;
         private RuntimeDashboardWindow _runtimeDashboardWindow;
         private RuntimeDashboardDesignerWindow _runtimeDesignerWindow;
+        private readonly NodeEditorWindowManager _nodeEditorWindows = new NodeEditorWindowManager();
         private bool _exitConfirmed;
 
         public MainWindow(MainViewModel viewModel)
@@ -47,7 +49,7 @@ namespace VisionFlowStudio.App
             };
             _autoSaveTimer.Tick += AutoSaveTimer_Tick;
             Loaded += delegate { ApplyAutoSaveSettings(ApplicationSettingsStore.Load()); };
-            Closed += delegate { _autoSaveTimer.Stop(); _viewModel.DeleteNodeConfirmation = null; };
+            Closed += delegate { _autoSaveTimer.Stop(); _viewModel.DeleteNodeConfirmation = null; _viewModel.ShutdownUiServices(); };
         }
 
         private void RegisterKeyboardShortcuts()
@@ -103,7 +105,29 @@ namespace VisionFlowStudio.App
                 CheckFileExists = true
             };
             if (dialog.ShowDialog(this) == true)
+            {
+                _viewModel.VisualImageInputMode = "SingleFile";
                 _viewModel.ImagePath = dialog.FileName;
+            }
+        }
+
+        private void BrowseVisualFolder_Click(object sender, RoutedEventArgs e)
+        {
+            var node = _viewModel.SelectedNode;
+            if (node == null) return;
+            using (var dialog = new WinForms.FolderBrowserDialog { Description = LocalizationService.T("选择需要依次处理的图像文件夹"), ShowNewFolderButton = false })
+            {
+                if (Directory.Exists(_viewModel.VisualImageFolder)) dialog.SelectedPath = _viewModel.VisualImageFolder;
+                if (dialog.ShowDialog() != WinForms.DialogResult.OK) return;
+                _viewModel.VisualImageInputMode = "FolderSequence";
+                _viewModel.VisualImageFolder = dialog.SelectedPath;
+                _viewModel.ResetVisualFolderSequence(node);
+            }
+        }
+
+        private void ResetVisualFolderSequence_Click(object sender, RoutedEventArgs e)
+        {
+            _viewModel.ResetVisualFolderSequence(_viewModel.SelectedNode);
         }
 
         private void SolutionPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
@@ -174,6 +198,15 @@ namespace VisionFlowStudio.App
                 _viewModel.AddNode(dialog.SelectedDefinition.NodeType);
         }
 
+        private void AddNodeMenuButton_Click(object sender, RoutedEventArgs e)
+        {
+            var button = sender as Button;
+            if (button == null || button.ContextMenu == null) return;
+            button.ContextMenu.PlacementTarget = button;
+            button.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            button.ContextMenu.IsOpen = true;
+        }
+
         private void AddVisionProNode_Click(object sender, RoutedEventArgs e)
         {
             _viewModel.AddVisionProNode();
@@ -210,7 +243,154 @@ namespace VisionFlowStudio.App
                 MessageBox.Show(this, "请先选择一个 C# 高级脚本节点。", "脚本编辑器", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-            new ScriptEditorWindow(_viewModel, node) { Owner = this }.ShowDialog();
+            OpenSelectedNodeEditor();
+        }
+
+        private void OpenSelectedNodeEditor_Click(object sender, RoutedEventArgs e)
+        {
+            OpenSelectedNodeEditor();
+        }
+
+        private void FlowGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton != MouseButton.Left || FindVisualParent<CheckBox>(e.OriginalSource as DependencyObject) != null) return;
+            var row = FindVisualParent<DataGridRow>(e.OriginalSource as DependencyObject);
+            var node = row == null ? null : row.Item as FlowNodeViewModel;
+            if (node == null) return;
+            _viewModel.SelectedNode = node;
+            OpenSelectedNodeEditor();
+            e.Handled = true;
+        }
+
+        private void OpenSelectedNodeEditor()
+        {
+            var node = _viewModel.SelectedNode;
+            if (node == null)
+            {
+                MessageBox.Show(this, "请先选择一个流程节点。", "节点参数调试", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            try
+            {
+                _viewModel.PrepareNodeEditor(node);
+                _nodeEditorWindows.OpenOrActivate(node, this, CreateSpecializedNodeEditor, null,
+                    _viewModel.PrepareNodeEditor, _viewModel.ResolveNodeParameterEditor, CreateNodeEditorActions(node),
+                    _viewModel.SyncCameraDraftFromSelection);
+            }
+            catch (Exception ex) { MessageBox.Show(this, ex.GetBaseException().Message, "打开节点参数调试失败", MessageBoxButton.OK, MessageBoxImage.Error); }
+        }
+
+        private NodeParameterEditorAction[] CreateNodeEditorActions(FlowNodeViewModel node)
+        {
+            var actions = new List<NodeParameterEditorAction>
+            {
+                new NodeParameterEditorAction("run-node", "应用并运行此节点", delegate(FlowNodeViewModel target)
+                {
+                    ExecuteNodeCommand(target, _viewModel.RunSelectedCommand);
+                })
+            };
+            var isClassicVisual = node != null && (string.Equals(node.NodeType, "VisionMasterProcedureNode", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(node.NodeType, "VisionProToolBlockNode", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(node.NodeType, "HalconProcedureNode", StringComparison.OrdinalIgnoreCase));
+            if (isClassicVisual || (node != null && MainViewModel.IsYoloNodeType(node.NodeType)))
+            {
+                actions.Add(new NodeParameterEditorAction("reset-image-sequence", "重置文件夹图像序列", delegate(FlowNodeViewModel target)
+                {
+                    _viewModel.PrepareNodeEditor(target);
+                    if (MainViewModel.IsYoloNodeType(target.NodeType)) _viewModel.ResetYoloFolderSequence(target);
+                    else _viewModel.ResetVisualFolderSequence(target);
+                }));
+            }
+            if (node != null && MainViewModel.IsYoloNodeType(node.NodeType))
+            {
+                actions.Add(new NodeParameterEditorAction("open-yolo-annotation", "打开数据集标注", delegate(FlowNodeViewModel target)
+                {
+                    _viewModel.PrepareNodeEditor(target);
+                    OpenAnnotationTool(target);
+                }));
+                actions.Add(new NodeParameterEditorAction("open-yolo-training", "打开模型训练中心", delegate(FlowNodeViewModel target)
+                {
+                    _viewModel.PrepareNodeEditor(target);
+                    OpenTrainingCenter(target);
+                }));
+            }
+            if (node != null && string.Equals(node.NodeType, "VisionMasterProcedureNode", StringComparison.OrdinalIgnoreCase))
+            {
+                actions.Add(new NodeParameterEditorAction("load-vm-solution", "加载 VisionMaster Solution", delegate(FlowNodeViewModel target)
+                {
+                    ExecuteNodeCommand(target, _viewModel.LoadSolutionCommand);
+                }));
+                actions.Add(new NodeParameterEditorAction("close-vm-solution", "关闭 VisionMaster Solution", delegate(FlowNodeViewModel target)
+                {
+                    ExecuteNodeCommand(target, _viewModel.CloseSolutionCommand);
+                }));
+            }
+            return actions.ToArray();
+        }
+
+        private void ExecuteNodeCommand(FlowNodeViewModel node, ICommand command)
+        {
+            _viewModel.PrepareNodeEditor(node);
+            if (command != null && command.CanExecute(null)) command.Execute(null);
+        }
+
+        private Window CreateSpecializedNodeEditor(FlowNodeViewModel node, Window owner)
+        {
+            if (node == null) return null;
+            _viewModel.PrepareNodeEditor(node);
+            if (string.Equals(node.NodeType, "CommunicationWriteNode", StringComparison.OrdinalIgnoreCase))
+                return new CommunicationNodeEditorWindow(_viewModel, node);
+            if (string.Equals(node.NodeType, "CSharpScriptNode", StringComparison.OrdinalIgnoreCase))
+                return new ScriptEditorWindow(_viewModel, node);
+            if (string.Equals(node.NodeType, "HalconProcedureNode", StringComparison.OrdinalIgnoreCase))
+            {
+                var procedurePath = _viewModel.ResolveVisionProgramPath(node.Get("ProcedurePath", _viewModel.HalconProcedurePath));
+                return string.IsNullOrWhiteSpace(procedurePath) || !File.Exists(procedurePath)
+                    ? null
+                    : new HalconScriptDebugWindow(_viewModel, node, procedurePath);
+            }
+            if (string.Equals(node.NodeType, "VisionProToolBlockNode", StringComparison.OrdinalIgnoreCase))
+            {
+                var toolBlockPath = _viewModel.ResolveVisionProgramPath(node.Get("ToolBlockPath", _viewModel.VisionProToolBlockPath));
+                if (string.IsNullOrWhiteSpace(toolBlockPath) || !File.Exists(toolBlockPath)) return null;
+                Window window;
+                string error;
+                if (OptionalVisionPlatformLoader.TryCreateVisionProDebug(owner, _viewModel.VisionProAdapter,
+                    toolBlockPath, _viewModel.ResolveDebugImagePath(node), node.Get("ImageInputName", _viewModel.VisionProImageInputName),
+                    out window, out error)) return window;
+                MessageBox.Show(owner ?? this, error + Environment.NewLine + "请在节点参数窗口检查 ToolBlock 路径和平台状态。", "VisionPro 专用调试器不可用", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return null;
+            }
+            if (string.Equals(node.NodeType, "VisionMasterProcedureNode", StringComparison.OrdinalIgnoreCase))
+            {
+                var solutionPath = _viewModel.ResolveVisionProgramPath(node.Get("SolutionPath", _viewModel.SolutionPath));
+                if (string.IsNullOrWhiteSpace(solutionPath) || !File.Exists(solutionPath)) return null;
+                try { _viewModel.LoadVisionMasterForDebug(); }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(owner ?? this, ex.GetBaseException().Message + Environment.NewLine + "请在节点参数窗口检查 Solution 路径和平台状态。", "VisionMaster 专用调试器不可用", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return null;
+                }
+                var config = new VisionMasterRunConfig
+                {
+                    SolutionPath = solutionPath,
+                    SolutionPassword = node.Get("SolutionPassword", _viewModel.SolutionPassword),
+                    ProcedureName = node.Get("ProcedureName", _viewModel.SelectedProcedure),
+                    ImagePath = _viewModel.ResolveDebugImagePath(node),
+                    ImageInputName = node.Get("ImageInputName", _viewModel.ImageInputName),
+                    OkOutputName = node.Get("OkOutputName", _viewModel.OkOutputName)
+                };
+                Window window;
+                string error;
+                if (!OptionalVisionPlatformLoader.TryCreateVisionMasterDebug(owner, _viewModel.VisionMasterAdapter, config, out window, out error))
+                {
+                    MessageBox.Show(owner ?? this, error + Environment.NewLine + "请在节点参数窗口检查 Solution 路径和平台状态。", "VisionMaster 专用调试器不可用", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return null;
+                }
+                window.Closed += delegate { _viewModel.ReloadVisionMasterOutputChoices(node); };
+                return window;
+            }
+            return null;
         }
 
         private void AddCommunicationNode_Click(object sender, RoutedEventArgs e)
@@ -370,12 +550,21 @@ namespace VisionFlowStudio.App
         private void CommunicationManager_Click(object sender, RoutedEventArgs e) { new CommunicationManagerWindow(_viewModel) { Owner = this }.ShowDialog(); }
         private void OpenAnnotationTool_Click(object sender, RoutedEventArgs e)
         {
-            var node = _viewModel.SelectedNode;
+            OpenAnnotationTool(_viewModel.SelectedNode);
+        }
+
+        private void OpenAnnotationTool(FlowNodeViewModel node)
+        {
             var task = node != null && MainViewModel.IsYoloNodeType(node.NodeType) ? node.Get("TaskType", YoloTaskTypes.Detection) : YoloTaskTypes.Detection;
             new DatasetAnnotationWindow(task) { Owner = this }.ShowDialog();
         }
 
         private void OpenTrainingCenter_Click(object sender, RoutedEventArgs e)
+        {
+            OpenTrainingCenter(_viewModel.SelectedNode);
+        }
+
+        private void OpenTrainingCenter(FlowNodeViewModel requestedNode)
         {
             var trainerPath = ResolveTrainerPath();
             if (!File.Exists(trainerPath))
@@ -384,9 +573,10 @@ namespace VisionFlowStudio.App
                 return;
             }
 
-            var selectedYolo = _viewModel.SelectedNode != null && MainViewModel.IsYoloNodeType(_viewModel.SelectedNode.NodeType) ? _viewModel.SelectedNode : null;
+            var selectedYolo = requestedNode != null && MainViewModel.IsYoloNodeType(requestedNode.NodeType) ? requestedNode : null;
             var resultFile = Path.Combine(Path.GetTempPath(), "VisionFlowTrainer-" + Guid.NewGuid().ToString("N") + ".result");
             var arguments = "--result-file " + QuoteArgument(resultFile);
+            arguments += " --language " + QuoteArgument(LocalizationService.CurrentLanguage);
             var task = selectedYolo == null ? YoloTaskTypes.Detection : selectedYolo.Get("TaskType", YoloTaskTypes.Detection);
             arguments += " --task " + QuoteArgument(task);
             var dataset = FindYoloDataset(selectedYolo == null ? string.Empty : selectedYolo.YoloImageFolder, task);
@@ -427,6 +617,7 @@ namespace VisionFlowStudio.App
                 var modelPath = File.ReadAllText(resultFile).Trim();
                 if (targetNode == null || !_viewModel.FlowSteps.Contains(targetNode) || !File.Exists(modelPath)) return;
                 targetNode.YoloModelPath = modelPath;
+                _nodeEditorWindows.TryMergeExternalParameter(targetNode.NodeId, "ModelPath", modelPath);
                 _viewModel.ReportApplicationLog("TRAIN", "训练模型已自动导入YOLO节点：" + modelPath);
                 MessageBox.Show(this, "训练模型已自动导入当前YOLO节点：\n" + modelPath, "模型训练完成", MessageBoxButton.OK, MessageBoxImage.Information);
             }
@@ -464,6 +655,16 @@ namespace VisionFlowStudio.App
         }
 
         private static string QuoteArgument(string value) { return "\"" + (value ?? string.Empty).Replace("\"", "\\\"") + "\""; }
+        private void OpenAiFlowAssistant_Click(object sender, RoutedEventArgs e)
+        {
+            if (_viewModel.IsBusy)
+            {
+                MessageBox.Show(this, "请先停止当前流程，再使用 AI 流程助手。", "DeepSeek AI 流程助手", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var dialog = new AiFlowAssistantWindow(_viewModel) { Owner = this };
+            dialog.ShowDialog();
+        }
         private void SystemSettings_Click(object sender, RoutedEventArgs e)
         {
             var settings = ApplicationSettingsStore.Load();
@@ -813,47 +1014,21 @@ namespace VisionFlowStudio.App
         {
             var node = _viewModel.SelectedNode;
             if (node == null || node.NodeType != "VisionProToolBlockNode") { MessageBox.Show(this, "请先选择 VisionPro ToolBlock 节点。", "VisionPro 调试", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-            string error;
-            if (!OptionalVisionPlatformLoader.TryShowVisionProDebug(
-                this,
-                _viewModel.VisionProAdapter,
-                _viewModel.ResolveVisionProgramPath(node.Get("ToolBlockPath", _viewModel.VisionProToolBlockPath)),
-                _viewModel.ResolveDebugImagePath(node),
-                node.Get("ImageInputName", _viewModel.VisionProImageInputName),
-                out error))
-                MessageBox.Show(this, error, "打开 VisionPro 调试器失败", MessageBoxButton.OK, MessageBoxImage.Error);
+            OpenSelectedNodeEditor();
         }
 
         private void OpenVisionMasterDebug_Click(object sender, RoutedEventArgs e)
         {
             var node = _viewModel.SelectedNode;
             if (node == null || node.NodeType != "VisionMasterProcedureNode") { MessageBox.Show(this, "请先选择 VisionMaster 流程节点。", "VisionMaster 调试", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-            try
-            {
-                _viewModel.LoadVisionMasterForDebug();
-                var config = new VisionMasterRunConfig
-                {
-                    SolutionPath = _viewModel.ResolveVisionProgramPath(node.Get("SolutionPath", _viewModel.SolutionPath)),
-                    SolutionPassword = node.Get("SolutionPassword", _viewModel.SolutionPassword),
-                    ProcedureName = node.Get("ProcedureName", _viewModel.SelectedProcedure),
-                    ImagePath = _viewModel.ResolveDebugImagePath(node),
-                    ImageInputName = node.Get("ImageInputName", _viewModel.ImageInputName),
-                    OkOutputName = node.Get("OkOutputName", _viewModel.OkOutputName)
-                };
-                string error;
-                if (!OptionalVisionPlatformLoader.TryShowVisionMasterDebug(this, _viewModel.VisionMasterAdapter, config, out error))
-                    MessageBox.Show(this, error, "打开 VisionMaster 调试器失败", MessageBoxButton.OK, MessageBoxImage.Error);
-                _viewModel.ReloadVisionMasterOutputChoices(node);
-            }
-            catch (Exception ex) { MessageBox.Show(this, ex.Message, "打开 VisionMaster 调试器失败", MessageBoxButton.OK, MessageBoxImage.Error); }
+            OpenSelectedNodeEditor();
         }
 
         private void OpenHalconDebug_Click(object sender, RoutedEventArgs e)
         {
             var node = _viewModel.SelectedNode;
             if (node == null || node.NodeType != "HalconProcedureNode") { MessageBox.Show(this, "请先选择 HALCON Procedure 节点。", "HALCON 调试", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-            try { new HalconScriptDebugWindow(_viewModel, node, _viewModel.ResolveVisionProgramPath(node.Get("ProcedurePath", _viewModel.HalconProcedurePath))) { Owner = this }.ShowDialog(); }
-            catch (Exception ex) { MessageBox.Show(this, ex.Message, "打开 HALCON 调试器失败", MessageBoxButton.OK, MessageBoxImage.Error); }
+            OpenSelectedNodeEditor();
         }
 
         private void OpenProject_Click(object sender, RoutedEventArgs e)

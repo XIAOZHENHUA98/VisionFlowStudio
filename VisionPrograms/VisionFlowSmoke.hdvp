@@ -4,7 +4,7 @@
 <interface>
 
 
-<io><par name="InputImage" base_type="iconic" dimension="0" /></io><oc><par name="IsOK" base_type="ctrl" dimension="0" /><par name="Decode_str" base_type="ctrl" dimension="0" /></oc></interface>
+<io><par name="InputImage" base_type="iconic" dimension="0" /></io><oo><par name="SymbolXLDs" base_type="iconic" dimension="0" /></oo><oc><par name="IsOK" base_type="ctrl" dimension="0" /><par name="Decode_str" base_type="ctrl" dimension="0" /></oc></interface>
 <body>
 
 
@@ -23,7 +23,7 @@
 
 
 
-<parameter id="InputImage" /><parameter id="IsOK" /><parameter id="Decode_str">
+<parameter id="InputImage" /><parameter id="SymbolXLDs" /><parameter id="IsOK" /><parameter id="Decode_str">
 <default_type>string</default_type>
 <sem_type>string</sem_type>
 <type_list>

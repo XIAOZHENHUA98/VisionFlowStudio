@@ -7,12 +7,13 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Linq;
 using System.Xml.Linq;
+using System.Threading.Tasks;
 using HalconDotNet;
 using VisionFlowStudio.Core;
 
 namespace VisionFlowStudio.Halcon
 {
-    public sealed class HalconAdapter : IHalconAdapter
+    public sealed class HalconAdapter : IHalconAdapter, IHalconDebugSessionFactory, IHalconProcedureValidator
     {
         public const string ResourceDirectoryInputName = "ResourceDirectory";
         public const string RootDirectory = @"D:\Program Files\MVTec\HALCON-18.11-Progress";
@@ -56,19 +57,64 @@ namespace VisionFlowStudio.Halcon
 
         public NodeRunResult Run(HalconRunConfig config, VisionContext context)
         {
+            return ExecuteProcedure(config, context, null);
+        }
+
+        public IHalconDebugSession CreateDebugSession(HalconDebugSessionOptions options)
+        {
+            if (options == null) throw new ArgumentNullException("options");
+            if (options.Port < 1024 || options.Port > 65535) throw new ArgumentOutOfRangeException("options.Port", "调试端口必须在 1024 到 65535 之间");
+            if (string.IsNullOrWhiteSpace(options.Password)) throw new ArgumentException("远程调试密码不能为空", "options");
+            ThrowIfDisposed();
+            return new HalconDebugSession(this, options.Port, options.Password);
+        }
+
+        private NodeRunResult ExecuteProcedure(HalconRunConfig config, VisionContext context, HalconDebugSession debugSession)
+        {
+            if (config == null) throw new ArgumentNullException("config");
+            if (context == null) context = new VisionContext();
             lock (_syncRoot)
             {
                 var timer = Stopwatch.StartNew();
                 HObject image = null;
+                HDevProcedure procedure = null;
+                HDevProcedureCall call = null;
+                var debugServerStarted = false;
                 try
                 {
                     ThrowIfDisposed();
                     var procedureFile = Path.GetFullPath(config.ProcedurePath ?? string.Empty);
                     if (!File.Exists(procedureFile)) throw new FileNotFoundException("找不到 HALCON Procedure", procedureFile);
+                    if (debugSession != null && debugSession.StopRequested)
+                    {
+                        timer.Stop();
+                        return new NodeRunResult { Status = NodeRunStatus.Skipped, Message = "HALCON 远程调试已停止", CostMs = timer.Elapsed.TotalMilliseconds };
+                    }
                     EnsureFreshEngine(procedureFile);
                     _engine.SetProcedurePath(Path.GetDirectoryName(procedureFile));
-                    var procedure = new HDevProcedure(Path.GetFileNameWithoutExtension(procedureFile));
-                    var call = new HDevProcedureCall(procedure);
+                    if (debugSession != null)
+                    {
+                        _engine.SetEngineAttribute("debug_port", new HTuple(debugSession.Port));
+                        _engine.SetEngineAttribute("debug_password", new HTuple(debugSession.Password));
+                        _engine.StartDebugServer();
+                        debugServerStarted = true;
+                        debugSession.SetServerRunning(true);
+                        if (debugSession.StopRequested)
+                        {
+                            _engine.StopDebugServer();
+                            debugServerStarted = false;
+                            debugSession.SetServerRunning(false);
+                            timer.Stop();
+                            return new NodeRunResult { Status = NodeRunStatus.Skipped, Message = "HALCON 远程调试已停止", CostMs = timer.Elapsed.TotalMilliseconds };
+                        }
+                    }
+                    procedure = new HDevProcedure(Path.GetFileNameWithoutExtension(procedureFile));
+                    call = new HDevProcedureCall(procedure);
+                    if (debugSession != null)
+                    {
+                        call.SetWaitForDebugConnection(true);
+                        debugSession.AttachCall(call);
+                    }
                     if (!string.IsNullOrWhiteSpace(config.ImagePath))
                     {
                         var imagePath = Path.GetFullPath(config.ImagePath);
@@ -79,6 +125,11 @@ namespace VisionFlowStudio.Halcon
                     foreach (var pair in BuildControlInputs(config, procedureFile))
                         call.SetInputCtrlParamTuple(pair.Key, ParseTuple(pair.Value));
                     call.Execute();
+                    if (debugSession != null && debugSession.StopRequested)
+                    {
+                        timer.Stop();
+                        return new NodeRunResult { Status = NodeRunStatus.Skipped, Message = "HALCON 远程调试已停止", CostMs = timer.Elapsed.TotalMilliseconds };
+                    }
                     var outputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
                     foreach (var output in GetControlOutputs(procedureFile))
                     {
@@ -87,14 +138,14 @@ namespace VisionFlowStudio.Halcon
                     }
                     foreach (var output in GetIconicOutputs(procedureFile))
                     {
-                        HImage outputImage = null;
+                        HObject iconic = null;
                         try
                         {
-                            outputImage = call.GetOutputIconicParamImage(output.Name);
-                            outputs[output.Name] = ConvertImage(outputImage);
+                            iconic = call.GetOutputIconicParamObject(output.Name);
+                            outputs[output.Name] = ConvertIconicOutput(iconic, image);
                         }
                         catch { }
-                        finally { if (outputImage != null) outputImage.Dispose(); }
+                        finally { if (iconic != null) iconic.Dispose(); }
                     }
                     var ok = true;
                     if (!string.IsNullOrWhiteSpace(config.OkOutputName))
@@ -119,14 +170,112 @@ namespace VisionFlowStudio.Halcon
                 catch (HOperatorException ex)
                 {
                     timer.Stop();
+                    if (debugSession != null && debugSession.StopRequested)
+                        return new NodeRunResult { Status = NodeRunStatus.Skipped, Message = "HALCON 远程调试已停止", CostMs = timer.Elapsed.TotalMilliseconds };
                     return new NodeRunResult { Status = NodeRunStatus.Error, Message = string.Format("HALCON[{0}]：{1}", ex.GetErrorCode(), ex.Message), CostMs = timer.Elapsed.TotalMilliseconds };
                 }
                 catch (Exception ex)
                 {
                     timer.Stop();
+                    if (debugSession != null && debugSession.StopRequested)
+                        return new NodeRunResult { Status = NodeRunStatus.Skipped, Message = "HALCON 远程调试已停止", CostMs = timer.Elapsed.TotalMilliseconds };
                     return new NodeRunResult { Status = NodeRunStatus.Error, Message = "HALCON：" + ex.Message, CostMs = timer.Elapsed.TotalMilliseconds };
                 }
-                finally { if (image != null) image.Dispose(); }
+                finally
+                {
+                    if (debugSession != null)
+                    {
+                        debugSession.DetachCall(call);
+                        if (debugServerStarted)
+                        {
+                            try { _engine.StopDebugServer(); }
+                            catch { }
+                        }
+                        debugSession.SetServerRunning(false);
+                    }
+                    var disposableCall = (object)call as IDisposable;
+                    if (disposableCall != null) disposableCall.Dispose();
+                    var disposableProcedure = (object)procedure as IDisposable;
+                    if (disposableProcedure != null) disposableProcedure.Dispose();
+                    if (image != null) image.Dispose();
+                }
+            }
+        }
+
+        private static object ConvertIconicOutput(HObject iconic, HObject inputImage)
+        {
+            if (iconic == null) return null;
+            var objectType = "iconic";
+            var objectCount = 0;
+            try
+            {
+                HTuple objectClass;
+                HOperatorSet.GetObjClass(iconic, out objectClass);
+                if (objectClass != null && objectClass.Length > 0) objectType = objectClass.S;
+            }
+            catch { }
+            try
+            {
+                HTuple count;
+                HOperatorSet.CountObj(iconic, out count);
+                if (count != null && count.Length > 0) objectCount = count.I;
+            }
+            catch { }
+
+            if (objectType.IndexOf("image", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                HImage outputImage = null;
+                try { outputImage = new HImage(iconic); return ConvertImage(outputImage); }
+                finally { if (outputImage != null) outputImage.Dispose(); }
+            }
+
+            var snapshot = new VisionIconicSnapshot
+            {
+                ObjectType = objectType,
+                Summary = string.Format("{0}，对象数 {1}", objectType, objectCount)
+            };
+            try { snapshot.Preview = RenderIconicPreview(iconic, inputImage); }
+            catch (Exception ex) { snapshot.Summary += "，预览失败：" + ex.Message; }
+            return snapshot;
+        }
+
+        private static CameraFrameData RenderIconicPreview(HObject iconic, HObject inputImage)
+        {
+            HWindow window = null;
+            HImage dumped = null;
+            try
+            {
+                window = new HWindow(0, 0, 800, 600, new HTuple(0), "buffer", string.Empty);
+                var imageWidth = 800;
+                var imageHeight = 600;
+                if (inputImage != null)
+                {
+                    try
+                    {
+                        HTuple width;
+                        HTuple height;
+                        HOperatorSet.GetImageSize(inputImage, out width, out height);
+                        if (width != null && width.Length > 0) imageWidth = Math.Max(1, width.I);
+                        if (height != null && height.Length > 0) imageHeight = Math.Max(1, height.I);
+                    }
+                    catch { }
+                }
+                window.SetPart(0, 0, imageHeight - 1, imageWidth - 1);
+                if (inputImage != null) window.DispObj(inputImage);
+                window.SetColor("green");
+                window.SetDraw("margin");
+                window.DispObj(iconic);
+                dumped = window.DumpWindowImage();
+                return ConvertImage(dumped);
+            }
+            finally
+            {
+                if (dumped != null) dumped.Dispose();
+                if (window != null)
+                {
+                    try { window.CloseWindow(); }
+                    catch { }
+                }
             }
         }
 
@@ -279,6 +428,41 @@ namespace VisionFlowStudio.Halcon
             }
         }
 
+        public HalconProcedureValidationResult ValidateProcedure(string path)
+        {
+            lock (_syncRoot)
+            {
+                HDevProcedure procedure = null;
+                HDevProcedureCall call = null;
+                try
+                {
+                    ThrowIfDisposed();
+                    var fullPath = Path.GetFullPath(path ?? string.Empty);
+                    if (!File.Exists(fullPath)) throw new FileNotFoundException("找不到 HALCON Procedure", fullPath);
+                    EnsureFreshEngine(fullPath);
+                    _engine.SetProcedurePath(Path.GetDirectoryName(fullPath));
+                    procedure = new HDevProcedure(Path.GetFileNameWithoutExtension(fullPath));
+                    call = new HDevProcedureCall(procedure);
+                    return new HalconProcedureValidationResult { IsValid = true, Message = "HALCON HDevEngine 加载校验通过。" };
+                }
+                catch (HOperatorException ex)
+                {
+                    return new HalconProcedureValidationResult { IsValid = false, Message = string.Format("HALCON[{0}]：{1}", ex.GetErrorCode(), ex.Message) };
+                }
+                catch (Exception ex)
+                {
+                    return new HalconProcedureValidationResult { IsValid = false, Message = "HALCON：" + ex.Message };
+                }
+                finally
+                {
+                    var disposableCall = (object)call as IDisposable;
+                    if (disposableCall != null) disposableCall.Dispose();
+                    var disposableProcedure = (object)procedure as IDisposable;
+                    if (disposableProcedure != null) disposableProcedure.Dispose();
+                }
+            }
+        }
+
         private void EnsureFreshEngine(string path)
         {
             var file = new FileInfo(path);
@@ -302,6 +486,86 @@ namespace VisionFlowStudio.Halcon
                 _engine.UnloadAllProcedures(); _engine.Dispose();
             }
             _engine = new HDevEngine();
+        }
+
+        private sealed class HalconDebugSession : IHalconDebugSession
+        {
+            private readonly HalconAdapter _owner;
+            private readonly object _stateSync = new object();
+            private HDevProcedureCall _activeCall;
+            private volatile bool _isRunning;
+            private volatile bool _isServerRunning;
+            private volatile bool _stopRequested;
+            private bool _disposed;
+
+            public HalconDebugSession(HalconAdapter owner, int port, string password)
+            {
+                _owner = owner;
+                Port = port;
+                Password = password;
+            }
+
+            public int Port { get; private set; }
+            public string Password { get; private set; }
+            public bool IsRunning { get { return _isRunning; } }
+            public bool IsServerRunning { get { return _isServerRunning; } }
+            internal bool StopRequested { get { return _stopRequested; } }
+
+            public Task<NodeRunResult> ExecuteAsync(HalconRunConfig config, VisionContext context)
+            {
+                if (_disposed) throw new ObjectDisposedException(GetType().Name);
+                if (_isRunning) throw new InvalidOperationException("HALCON 远程调试会话已在运行");
+                _stopRequested = false;
+                _isRunning = true;
+                return Task.Run(() =>
+                {
+                    try { return _owner.ExecuteProcedure(config, context, this); }
+                    finally { _isRunning = false; }
+                });
+            }
+
+            public void Stop()
+            {
+                _stopRequested = true;
+                if (_isServerRunning)
+                {
+                    try { _owner._engine.StopDebugServer(); }
+                    catch { }
+                    _isServerRunning = false;
+                }
+                HDevProcedureCall call;
+                lock (_stateSync) call = _activeCall;
+                if (call == null) return;
+                try { call.Reset(); }
+                catch { }
+            }
+
+            internal void AttachCall(HDevProcedureCall call)
+            {
+                lock (_stateSync) _activeCall = call;
+                if (_stopRequested && call != null)
+                {
+                    try { call.Reset(); }
+                    catch { }
+                }
+            }
+
+            internal void DetachCall(HDevProcedureCall call)
+            {
+                lock (_stateSync)
+                {
+                    if (ReferenceEquals(_activeCall, call)) _activeCall = null;
+                }
+            }
+
+            internal void SetServerRunning(bool value) { _isServerRunning = value; }
+
+            public void Dispose()
+            {
+                if (_disposed) return;
+                _disposed = true;
+                Stop();
+            }
         }
 
         public void Dispose() { if (_disposed) return; _disposed = true; if (_engine != null) { _engine.UnloadAllProcedures(); _engine.Dispose(); } _engine = null; AppDomain.CurrentDomain.AssemblyResolve -= ResolveAssembly; }

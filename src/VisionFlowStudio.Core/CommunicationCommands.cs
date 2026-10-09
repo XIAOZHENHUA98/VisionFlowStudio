@@ -42,11 +42,27 @@ namespace VisionFlowStudio.Core
         [DataMember(Order = 4)] public bool Enabled { get; set; } = true;
     }
 
+    /// <summary>
+    /// Global, protocol-neutral source for selecting a project mode. TCP/IP keeps
+    /// using the SetMode JSON command; address-based protocols expose the desired
+    /// mode number through the configured channel, address and scalar data type.
+    /// </summary>
+    [DataContract]
+    public sealed class ProjectModeTriggerDefinition
+    {
+        [DataMember(Order = 1)] public bool Enabled { get; set; }
+        [DataMember(Order = 2)] public string Channel { get; set; } = string.Empty;
+        [DataMember(Order = 3)] public string Address { get; set; } = "DB7.0";
+        [DataMember(Order = 4)] public string DataType { get; set; } = "Int16";
+        [DataMember(Order = 5)] public int PollIntervalMs { get; set; } = 200;
+    }
+
     [DataContract]
     public sealed class ProjectModeCatalogDocument
     {
-        [DataMember(Order = 1)] public int Version { get; set; } = 1;
+        [DataMember(Order = 1)] public int Version { get; set; } = 2;
         [DataMember(Order = 2)] public List<ProjectModeDefinition> Modes { get; set; } = new List<ProjectModeDefinition>();
+        [DataMember(Order = 3)] public ProjectModeTriggerDefinition Trigger { get; set; } = new ProjectModeTriggerDefinition();
     }
 
     /// <summary>
@@ -71,23 +87,45 @@ namespace VisionFlowStudio.Core
             {
                 var document = (ProjectModeCatalogDocument)serializer.ReadObject(stream) ?? new ProjectModeCatalogDocument();
                 if (document.Modes == null) document.Modes = new List<ProjectModeDefinition>();
+                if (document.Trigger == null) document.Trigger = new ProjectModeTriggerDefinition();
                 Normalize(document.Modes, catalogPath);
+                NormalizeTrigger(document.Trigger);
                 return document;
             }
         }
 
         public static void Save(string catalogPath, IEnumerable<ProjectModeDefinition> modes)
         {
+            var trigger = File.Exists(catalogPath) ? Load(catalogPath).Trigger : new ProjectModeTriggerDefinition();
+            Save(catalogPath, modes, trigger);
+        }
+
+        public static void Save(string catalogPath, IEnumerable<ProjectModeDefinition> modes, ProjectModeTriggerDefinition trigger)
+        {
             if (string.IsNullOrWhiteSpace(catalogPath)) throw new ArgumentException("工程模式映射文件路径不能为空。", "catalogPath");
             var items = (modes ?? Enumerable.Empty<ProjectModeDefinition>()).Where(x => x != null).ToList();
             Normalize(items, catalogPath);
+            trigger = trigger ?? new ProjectModeTriggerDefinition();
+            NormalizeTrigger(trigger);
             var directory = Path.GetDirectoryName(Path.GetFullPath(catalogPath));
             Directory.CreateDirectory(directory);
             var temporary = catalogPath + ".tmp";
             var serializer = new DataContractJsonSerializer(typeof(ProjectModeCatalogDocument));
-            using (var stream = File.Create(temporary)) serializer.WriteObject(stream, new ProjectModeCatalogDocument { Modes = items });
+            using (var stream = File.Create(temporary)) serializer.WriteObject(stream, new ProjectModeCatalogDocument { Modes = items, Trigger = trigger });
             if (File.Exists(catalogPath)) File.Replace(temporary, catalogPath, null);
             else File.Move(temporary, catalogPath);
+        }
+
+        public static void NormalizeTrigger(ProjectModeTriggerDefinition trigger)
+        {
+            if (trigger == null) return;
+            trigger.Channel = (trigger.Channel ?? string.Empty).Trim();
+            trigger.Address = (trigger.Address ?? string.Empty).Trim();
+            trigger.DataType = string.IsNullOrWhiteSpace(trigger.DataType) ? "Int16" : trigger.DataType.Trim();
+            trigger.PollIntervalMs = Math.Max(20, trigger.PollIntervalMs);
+            if (!trigger.Enabled) return;
+            if (string.IsNullOrWhiteSpace(trigger.Channel)) throw new InvalidOperationException("工程切换触发器未配置通信通道。");
+            if (string.IsNullOrWhiteSpace(trigger.Address)) trigger.Address = "DB7.0";
         }
 
         public static void Normalize(IList<ProjectModeDefinition> modes, string catalogPath)

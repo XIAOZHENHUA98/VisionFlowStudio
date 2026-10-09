@@ -6,6 +6,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using VisionFlowStudio.Core;
@@ -108,11 +109,13 @@ namespace VisionFlowStudio.App
             };
             SelectedPage = _working.Pages.FirstOrDefault(x => string.Equals(x.Id, _working.StartPageId, StringComparison.OrdinalIgnoreCase)) ?? _working.Pages.FirstOrDefault();
             _pageList.ItemsSource = _pageItems;
-            _pageList.DisplayMemberPath = "Name";
+            _pageList.ItemTemplate = LocalizedNameTemplate();
             _pageList.SelectedItem = SelectedPage;
             RefreshCanvas();
             LoadPropertyEditor();
             Closing += delegate { ApplyChanges(); };
+            Closed += delegate { LocalizationService.LanguageChanged -= LanguageChanged; };
+            LocalizationService.LanguageChanged += LanguageChanged;
         }
 
         public event EventHandler PreviewRequested;
@@ -453,7 +456,9 @@ namespace VisionFlowStudio.App
             _loadingEditor = true;
             try
             {
-                _selectionTitle.Text = SelectedControl == null ? "未选择控件" : (SelectedControl.Title + " / " + SelectedControl.Type);
+                _selectionTitle.Text = SelectedControl == null
+                    ? LocalizationService.T("未选择控件")
+                    : (LocalizationService.TDynamic(SelectedControl.Title) + " / " + SelectedControl.Type);
                 foreach (var pair in _editors) pair.Value.Text = GetPropertyText(pair.Key);
                 RefreshBindingOptions();
                 RefreshButtonCommandOptions();
@@ -535,17 +540,19 @@ namespace VisionFlowStudio.App
             var current = SelectedControl == null ? string.Empty : (SelectedControl.Command ?? string.Empty);
             var options = new List<ButtonCommandOption>
             {
-                new ButtonCommandOption(string.Empty, "无事件"),
-                new ButtonCommandOption("Run", "单次运行"),
-                new ButtonCommandOption("RunContinuous", "连续运行"),
-                new ButtonCommandOption("RunCommunication", "通讯触发"),
-                new ButtonCommandOption("Stop", "停止运行"),
-                new ButtonCommandOption("ResetStatistics", "清零生产统计"),
-                new ButtonCommandOption("NavigateHome", "返回主页"),
-                new ButtonCommandOption("PreviousPage", "切换到上一页"),
-                new ButtonCommandOption("NextPage", "切换到下一页")
+                new ButtonCommandOption(string.Empty, LocalizationService.T("无事件")),
+                new ButtonCommandOption("Run", LocalizationService.T("单次运行")),
+                new ButtonCommandOption("RunContinuous", LocalizationService.T("连续运行")),
+                new ButtonCommandOption("RunCommunication", LocalizationService.T("通讯触发")),
+                new ButtonCommandOption("Stop", LocalizationService.T("停止运行")),
+                new ButtonCommandOption("ResetStatistics", LocalizationService.T("清零生产统计")),
+                new ButtonCommandOption("NavigateHome", LocalizationService.T("返回主页")),
+                new ButtonCommandOption("PreviousPage", LocalizationService.T("切换到上一页")),
+                new ButtonCommandOption("NextPage", LocalizationService.T("切换到下一页"))
             };
-            options.AddRange(_working.Pages.Select(x => new ButtonCommandOption("Navigate:" + x.Id, "跳转到：" + x.Name)));
+            options.AddRange(_working.Pages.Select(x => new ButtonCommandOption(
+                "Navigate:" + x.Id,
+                LocalizationService.T("跳转到：") + LocalizationService.TDynamic(x.Name))));
             _commandEditor.ItemsSource = options;
             var selected = options.FirstOrDefault(x => string.Equals(x.Code, current, StringComparison.OrdinalIgnoreCase));
             _commandEditor.SelectedItem = selected;
@@ -633,12 +640,13 @@ namespace VisionFlowStudio.App
             if (_currentPageTitle == null) return;
             if (SelectedPage == null)
             {
-                _currentPageTitle.Text = "当前未选择页面";
+                _currentPageTitle.Text = LocalizationService.T("当前未选择页面");
                 return;
             }
             var isStart = string.Equals(_working.StartPageId, SelectedPage.Id, StringComparison.OrdinalIgnoreCase);
-            _currentPageTitle.Text = "当前编辑页面：" + SelectedPage.Name + (isStart ? "  ·  主页" : string.Empty);
-            _pageList.ToolTip = "当前编辑页面：" + SelectedPage.Name;
+            _currentPageTitle.Text = LocalizationService.T("当前编辑页面：") + LocalizationService.TDynamic(SelectedPage.Name)
+                + (isStart ? LocalizationService.T("  ·  主页") : string.Empty);
+            _pageList.ToolTip = LocalizationService.T("当前编辑页面：") + LocalizationService.TDynamic(SelectedPage.Name);
             RefreshButtonCommandOptions();
         }
 
@@ -751,7 +759,30 @@ namespace VisionFlowStudio.App
                 RuntimeControlTypes.Ellipse, RuntimeControlTypes.Line, RuntimeControlTypes.Panel,
                 RuntimeControlTypes.GroupBox
             };
-            return types.Select(type => new KeyValuePair<string, string>(type, FriendlyName(type)));
+            return types.Select(type => new KeyValuePair<string, string>(type, LocalizationService.TDynamic(FriendlyName(type))));
+        }
+
+        private void LanguageChanged(object sender, EventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                _pageList.Items.Refresh();
+                _toolbox.ItemsSource = ToolboxTypes().ToArray();
+                RefreshButtonCommandOptions();
+                UpdatePageSelectionHeader();
+                LoadPropertyEditor();
+                RefreshCanvas();
+                LocalizationService.Apply(this);
+            }));
+        }
+
+        private static DataTemplate LocalizedNameTemplate()
+        {
+            var text = new FrameworkElementFactory(typeof(TextBlock));
+            text.SetBinding(TextBlock.TextProperty, new Binding("Name") { Converter = LocalizedTextConverter.Instance });
+            var template = new DataTemplate();
+            template.VisualTree = text;
+            return template;
         }
 
         private static string FriendlyName(string type)

@@ -1,0 +1,185 @@
+<Window x:Class="VisionFlowStudio.App.CommunicationNodeEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="通讯节点高级配置" Width="1180" Height="800" MinWidth="900" MinHeight="620"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="#F1F5F9">
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel Margin="3,0,3,10">
+            <Button DockPanel.Dock="Right" Content="管理通信通道" Click="ManageChannels_Click"/>
+            <StackPanel>
+                <TextBlock Text="通讯高级配置" FontSize="22" FontWeight="SemiBold"/>
+                <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                           Text="保留原通讯节点的多项写入、TCP 数据截取、流程触发和配方切换功能；设置随当前流程保存。"/>
+            </StackPanel>
+        </DockPanel>
+
+        <TabControl x:Name="CommunicationEditorTabs" Grid.Row="1">
+            <TabItem Header="结果写入">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="320"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="通信通道" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableCommunicationChannels}"
+                                  SelectedItem="{Binding CommunicationChannel, UpdateSourceTrigger=PropertyChanged}"
+                                  IsEditable="True" Margin="4"/>
+                        <TextBlock Grid.Column="2" Margin="14,0,0,0" VerticalAlignment="Center"
+                                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                   Text="PLC 写入使用地址；TCP 文本使用模板；TCP JSON 使用 JSON 路径。"/>
+                    </Grid>
+
+                    <DataGrid x:Name="CommunicationWritesGrid" Grid.Row="1" Margin="0,10,0,8"
+                              ItemsSource="{Binding CommunicationWrites}"
+                              SelectedItem="{Binding SelectedCommunicationWrite}"
+                              AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False">
+                        <DataGrid.Columns>
+                            <DataGridCheckBoxColumn Header="启用" Binding="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" Width="55"/>
+                            <DataGridTemplateColumn Header="流程输出" Width="2*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox ItemsSource="{Binding DataContext.AvailableDataSources, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                  Text="{Binding SourceKey, UpdateSourceTrigger=LostFocus}" IsEditable="True"
+                                                  IsTextSearchEnabled="True" StaysOpenOnEdit="True"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridCheckBoxColumn Header="常量" Binding="{Binding UseConstant, UpdateSourceTrigger=PropertyChanged}" Width="58"/>
+                            <DataGridTextColumn Header="常量值" Binding="{Binding ConstantValue, UpdateSourceTrigger=PropertyChanged}" Width="110"/>
+                            <DataGridTextColumn Header="PLC 地址 / TCP 模板 / JSON 路径" Binding="{Binding Address, UpdateSourceTrigger=PropertyChanged}" Width="2*"/>
+                            <DataGridTemplateColumn Header="数据类型" Width="130">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox ItemsSource="{Binding DataContext.AvailableCommunicationDataTypes, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                  SelectedItem="{Binding DataType, UpdateSourceTrigger=PropertyChanged}"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <WrapPanel Grid.Row="2">
+                        <Button Content="＋ 添加写入" Click="AddWrite_Click" Style="{StaticResource PrimaryButton}"/>
+                        <Button Content="删除写入" Click="RemoveWrite_Click"/>
+                        <Button Content="运行当前通讯节点" Click="RunSelected_Click"/>
+                    </WrapPanel>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="触发与 TCP 数据截取">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="14">
+                        <TextBlock Text="流程运行与通信触发" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="145"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="连续间隔 (ms)" VerticalAlignment="Center"/>
+                            <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding ContinuousIntervalMs, UpdateSourceTrigger=PropertyChanged}" Margin="0,3"/>
+                            <TextBlock Grid.Row="1" Text="触发通道" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="TriggerChannelCombo" Grid.Row="1" Grid.Column="1" ItemsSource="{Binding AvailableCommunicationChannels}"
+                                      SelectedItem="{Binding TriggerChannel, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" Margin="0,3"/>
+                            <TextBlock Grid.Row="2" Text="{Binding TriggerAddressLabel}" VerticalAlignment="Center"/>
+                            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TriggerAddress, UpdateSourceTrigger=PropertyChanged}"
+                                     IsEnabled="{Binding IsPlcTriggerChannel}" Margin="0,3"/>
+                            <TextBlock Grid.Row="3" Text="{Binding TriggerDataTypeLabel}" VerticalAlignment="Center"/>
+                            <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding AvailableTriggerDataTypes}"
+                                      SelectedItem="{Binding TriggerDataType, UpdateSourceTrigger=PropertyChanged}"
+                                      IsEnabled="{Binding IsPlcTriggerChannel}" Margin="0,3"/>
+                            <TextBlock Grid.Row="4" Text="触发方式" VerticalAlignment="Center"/>
+                            <ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding AvailableTriggerModes}"
+                                      SelectedItem="{Binding TriggerMode, UpdateSourceTrigger=PropertyChanged}" Margin="0,3"/>
+                            <TextBlock Grid.Row="5" Text="触发匹配字段" VerticalAlignment="Center"/>
+                            <ComboBox Grid.Row="5" Grid.Column="1" ItemsSource="{Binding AvailableTriggerMatchFields}"
+                                      SelectedItem="{Binding TriggerMatchField, UpdateSourceTrigger=PropertyChanged}"
+                                      IsEnabled="{Binding IsTcpTriggerChannel}" IsEditable="True" Margin="0,3"
+                                      ToolTip="留空时匹配完整接收帧"/>
+                            <TextBlock Grid.Row="6" Text="{Binding TriggerExpectedValueLabel}" VerticalAlignment="Center"/>
+                            <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding TriggerExpectedValue, UpdateSourceTrigger=PropertyChanged}" Margin="0,3"/>
+                            <TextBlock Grid.Row="7" Text="轮询周期 (ms)" VerticalAlignment="Center"/>
+                            <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding TriggerPollIntervalMs, UpdateSourceTrigger=PropertyChanged}" Margin="0,3"/>
+                        </Grid>
+                        <TextBlock Text="{Binding TriggerHelpText}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+
+                        <DockPanel Margin="0,15,0,6">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="＋ 添加提取字段" Click="AddTriggerField_Click" IsEnabled="{Binding IsTcpTriggerChannel}"/>
+                                <Button Content="删除提取字段" Click="RemoveTriggerField_Click" IsEnabled="{Binding IsTcpTriggerChannel}"/>
+                            </StackPanel>
+                            <TextBlock Text="TCP 接收字段提取" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <DataGrid x:Name="TriggerFieldsGrid" ItemsSource="{Binding CommunicationTriggerFields}"
+                                  SelectedItem="{Binding SelectedTriggerField}" AutoGenerateColumns="False"
+                                  CanUserAddRows="False" CanUserDeleteRows="False" IsEnabled="{Binding IsTcpTriggerChannel}"
+                                  MinHeight="205">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="字段名 / 数据 Key" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="2*"/>
+                                <DataGridTemplateColumn Header="提取方式" Width="120">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox ItemsSource="{Binding DataContext.AvailableCommunicationFieldModes, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                      SelectedItem="{Binding Mode, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="字段序号 (0 起)" Binding="{Binding FieldIndex, UpdateSourceTrigger=PropertyChanged}" Width="110"/>
+                                <DataGridTextColumn Header="起始位置 (0 起)" Binding="{Binding Start, UpdateSourceTrigger=PropertyChanged}" Width="110"/>
+                                <DataGridTextColumn Header="长度 (0 到末尾)" Binding="{Binding Length, UpdateSourceTrigger=PropertyChanged}" Width="120"/>
+                                <DataGridTextColumn Header="JSON 路径" Binding="{Binding JsonPath, UpdateSourceTrigger=PropertyChanged}" Width="170"/>
+                                <DataGridCheckBoxColumn Header="可选" Binding="{Binding Optional, UpdateSourceTrigger=PropertyChanged}" Width="55"/>
+                                <DataGridCheckBoxColumn Header="去空白" Binding="{Binding Trim, UpdateSourceTrigger=PropertyChanged}" Width="65"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,5,0,0"
+                                   Text="分隔提取的字段序号从 0 开始；位置提取按解码后的字符计算；JSON 路径示例：Command、Data.Center1.X、Data.Trajectory[0].X。"/>
+
+                        <TextBlock Text="TCP 报文字段命令（兼容）" FontSize="16" FontWeight="SemiBold" Margin="0,15,0,6"/>
+                        <Grid x:Name="RecipeSwitchPanel" IsEnabled="{Binding IsTcpTriggerChannel}">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="145"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="命令字段" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="RecipeCommandFieldCombo" Grid.Row="0" Grid.Column="1" ItemsSource="{Binding AvailableTriggerMatchFields}"
+                                      SelectedItem="{Binding RecipeSwitchCommandField, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" Margin="0,3"/>
+                            <TextBlock Grid.Row="1" Text="切换命令值" VerticalAlignment="Center"/>
+                            <TextBox x:Name="RecipeCommandValueBox" Grid.Row="1" Grid.Column="1" Text="{Binding RecipeSwitchCommandValue, UpdateSourceTrigger=PropertyChanged}" Margin="0,3"/>
+                            <TextBlock Grid.Row="2" Text="切换值字段" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="RecipeValueFieldCombo" Grid.Row="2" Grid.Column="1" ItemsSource="{Binding AvailableTriggerMatchFields}"
+                                      SelectedItem="{Binding RecipeSwitchValueField, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" Margin="0,3"/>
+                        </Grid>
+                        <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,5,0,0"
+                                   Text="这里保留流程内 TCP 字段命令兼容：SetMode 使用工程模式 ID，SetRecipe 使用当前工程的型号名称、产品编码或序号。所有协议共用的工程切换请在“项目 → 工程模式映射”中配置全局触发器。"/>
+
+                        <WrapPanel x:Name="CommunicationRunControls" Margin="0,14,0,0">
+                            <Button Content="单次运行" Click="RunAll_Click" Style="{StaticResource PrimaryButton}"/>
+                            <Button Content="连续运行" Click="RunContinuous_Click"/>
+                            <Button Content="启动通信触发" Click="RunCommunicationTrigger_Click"/>
+                            <Button Content="停止" Command="{Binding StopCommand}"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <DockPanel Grid.Row="2" Margin="3,10,3,0">
+            <Button DockPanel.Dock="Right" Content="完成" Click="Close_Click" Style="{StaticResource PrimaryButton}" MinWidth="100"/>
+            <TextBlock VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                       Text="字段提取结果可通过 CommunicationTrigger.字段名 在脚本、判定和通讯写入中使用。"/>
+        </DockPanel>
+    </Grid>
+</Window>
