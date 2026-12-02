@@ -125,6 +125,24 @@ VisionPrograms/                     # 示例及现场视觉程序目录
   VisionFlowStudio.sln /t:Build /p:Configuration=Release /p:Platform=x64 /m
 ```
 
+### 第三方 SDK 路径配置
+
+各模块的厂家 SDK 引用路径统一放在仓库根目录的 `Directory.Build.props` 中，构建时按常见安装位置自动探测，不需要每个开发机改 csproj。需要指向其它版本时可用 MSBuild 属性覆盖：
+
+```powershell
+dotnet build VisionFlowStudio.sln /p:HalconSdkDir="C:\Program Files\MVTec\HALCON-18.11-Progress\bin\dotnet35"
+```
+
+| 属性 | 对应 SDK |
+| --- | --- |
+| `HalconSdkDir` | HALCON 的 `bin\dotnet35`（必填，含 `halcondotnet.dll` 与 `hdevenginedotnet.dll`） |
+| `VisionProSdkDir` | VisionPro `ReferencedAssemblies`（可选） |
+| `VisionMasterSdkDir` | VisionMaster 4.4 `Development\V4.x\ComControls\Assembly`（可选） |
+| `BaslerSdkDir` / `HikrobotSdkDir` / `DahuaSdkDir` | 相机 SDK（可选） |
+| `ControllerSdkDir` | 光源控制器 SDK，默认 `lib\ControllerSdk.4.0.0.1\x64`（可选） |
+
+可选 SDK 缺失时不会中断构建：对应适配器改用 `SdkFallback` 中的占位实现，程序正常运行并在状态栏提示该平台不可用，补齐 SDK 后重新构建即可自动启用。HALCON 是主程序必需项，缺失时会给出明确的构建错误。VisionPro 需与主程序同为 x64，32 位 VisionPro 引用会产生 `CS8012` 警告且运行时无法加载。
+
 输出目录：
 
 ```text
@@ -308,6 +326,24 @@ Vendor DLLs are not included in the public repository. The default Release x64 b
 & "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe" `
   VisionFlowStudio.sln /t:Build /p:Configuration=Release /p:Platform=x64 /m
 ```
+
+### Vendor SDK path configuration
+
+All vendor SDK references are resolved in the repository root `Directory.Build.props`, so no per-machine csproj edits are needed. Override any path from the command line:
+
+```powershell
+dotnet build VisionFlowStudio.sln /p:HalconSdkDir="C:\Program Files\MVTec\HALCON-18.11-Progress\bin\dotnet35"
+```
+
+| Property | SDK |
+| --- | --- |
+| `HalconSdkDir` | HALCON `bin\dotnet35` (required; contains `halcondotnet.dll` and `hdevenginedotnet.dll`) |
+| `VisionProSdkDir` | VisionPro `ReferencedAssemblies` (optional) |
+| `VisionMasterSdkDir` | VisionMaster 4.4 `Development\V4.x\ComControls\Assembly` (optional) |
+| `BaslerSdkDir` / `HikrobotSdkDir` / `DahuaSdkDir` | Camera SDKs (optional) |
+| `ControllerSdkDir` | Lighting controller SDK, defaults to `lib\ControllerSdk.4.0.0.1\x64` (optional) |
+
+A missing optional SDK never breaks the build: the adapter falls back to a placeholder implementation under `SdkFallback`, the application still starts and reports the platform as unavailable, and the full adapter is used again once the SDK is present. HALCON is required by the main application and fails the build with an explicit message when absent. VisionPro must be x64 to match the application; referencing a 32-bit VisionPro raises a `CS8012` warning and cannot load at runtime.
 
 Build output:
 

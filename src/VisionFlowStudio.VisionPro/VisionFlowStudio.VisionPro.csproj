@@ -10,13 +10,25 @@
   <ItemGroup>
     <ProjectReference Include="..\VisionFlowStudio.Core\VisionFlowStudio.Core.csproj" />
   </ItemGroup>
+
+  <!-- SDK 路径由仓库根目录 Directory.Build.props 探测，可用 /p:VisionProSdkDir=... 覆盖。 -->
+  <PropertyGroup Condition="Exists('$(VisionProSdkDir)\Cognex.VisionPro.dll')">
+    <DefineConstants>$(DefineConstants);VISIONPRO_SDK</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(VisionProSdkDir)\Cognex.VisionPro.dll')">
+    <Reference Include="Cognex.VisionPro"><HintPath>$(VisionProSdkDir)\Cognex.VisionPro.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Cognex.VisionPro.Core"><HintPath>$(VisionProSdkDir)\Cognex.VisionPro.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Cognex.VisionPro.CorePlus"><HintPath>$(VisionProSdkDir)\Cognex.VisionPro.CorePlus.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Cognex.VisionPro.ToolGroup"><HintPath>$(VisionProSdkDir)\Cognex.VisionPro.ToolGroup.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Cognex.VisionPro.Controls"><HintPath>$(VisionProSdkDir)\Cognex.VisionPro.Controls.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Cognex.VisionPro.ToolGroup.Controls"><HintPath>$(VisionProSdkDir)\Cognex.VisionPro.ToolGroup.Controls.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <!-- 未安装 VisionPro 时排除厂家适配器源码，改用 SdkFallback 中的不可用实现。 -->
+  <ItemGroup Condition="!Exists('$(VisionProSdkDir)\Cognex.VisionPro.dll')">
+    <Compile Remove="VisionProAdapter.cs;VisionProDebugWindow.cs" />
+  </ItemGroup>
+
   <ItemGroup>
-    <Reference Include="Cognex.VisionPro"><HintPath>D:\Program Files\Cognex\VisionPro\ReferencedAssemblies\Cognex.VisionPro.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Cognex.VisionPro.Core"><HintPath>D:\Program Files\Cognex\VisionPro\ReferencedAssemblies\Cognex.VisionPro.Core.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Cognex.VisionPro.CorePlus"><HintPath>D:\Program Files\Cognex\VisionPro\ReferencedAssemblies\Cognex.VisionPro.CorePlus.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Cognex.VisionPro.ToolGroup"><HintPath>D:\Program Files\Cognex\VisionPro\ReferencedAssemblies\Cognex.VisionPro.ToolGroup.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Cognex.VisionPro.Controls"><HintPath>D:\Program Files\Cognex\VisionPro\ReferencedAssemblies\Cognex.VisionPro.Controls.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Cognex.VisionPro.ToolGroup.Controls"><HintPath>D:\Program Files\Cognex\VisionPro\ReferencedAssemblies\Cognex.VisionPro.ToolGroup.Controls.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="System.Drawing" />
   </ItemGroup>
 </Project>

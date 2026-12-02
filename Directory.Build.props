@@ -1,0 +1,54 @@
+<Project>
+  <!--
+    Central vendor SDK discovery for every project in this solution.
+
+    Each property can be overridden from the command line or from a machine specific
+    Directory.Build.props placed above this file, for example:
+      dotnet build VisionFlowStudio.sln /p:HalconSdkDir="C:\Program Files\MVTec\HALCON-18.11-Progress\bin\dotnet35"
+      dotnet build VisionFlowStudio.sln /p:VisionProSdkDir="D:\Program Files\Cognex\VisionPro\ReferencedAssemblies"
+
+    HALCON is required by the main application. VisionMaster, VisionPro, the Basler /
+    Hikrobot / Dahua camera SDKs and the lighting controller SDK are optional: when a
+    property stays empty the related references and source files are skipped so the
+    solution still builds and the platform degrades to "not available" at runtime.
+  -->
+
+  <PropertyGroup>
+    <!-- Lighting controller SDK (ControllerDllCSharp.dll and friends). -->
+    <ControllerSdkDir Condition="'$(ControllerSdkDir)' == ''">$(MSBuildThisFileDirectory)lib\ControllerSdk.4.0.0.1\x64</ControllerSdkDir>
+
+    <!-- HALCON managed assemblies directory containing halcondotnet.dll and hdevenginedotnet.dll. -->
+    <HalconSdkDir Condition="'$(HalconSdkDir)' == '' and '$(HALCONROOT)' != '' and Exists('$(HALCONROOT)\bin\dotnet35\halcondotnet.dll')">$(HALCONROOT)\bin\dotnet35</HalconSdkDir>
+    <HalconSdkDir Condition="'$(HalconSdkDir)' == '' and Exists('D:\Program Files\MVTec\HALCON-18.11-Progress\bin\dotnet35\halcondotnet.dll')">D:\Program Files\MVTec\HALCON-18.11-Progress\bin\dotnet35</HalconSdkDir>
+    <HalconSdkDir Condition="'$(HalconSdkDir)' == '' and Exists('C:\Program Files\MVTec\HALCON-18.11-Progress\bin\dotnet35\halcondotnet.dll')">C:\Program Files\MVTec\HALCON-18.11-Progress\bin\dotnet35</HalconSdkDir>
+    <HalconSdkDir Condition="'$(HalconSdkDir)' == '' and Exists('D:\Devtools\MVTec\Program\HALCON-24.11-Progress-Steady\bin\dotnet35\halcondotnet.dll')">D:\Devtools\MVTec\Program\HALCON-24.11-Progress-Steady\bin\dotnet35</HalconSdkDir>
+
+    <!-- Cognex VisionPro reference assemblies (64-bit install preferred). -->
+    <VisionProSdkDir Condition="'$(VisionProSdkDir)' == '' and Exists('C:\Program Files\Cognex\VisionPro\ReferencedAssemblies\Cognex.VisionPro.dll')">C:\Program Files\Cognex\VisionPro\ReferencedAssemblies</VisionProSdkDir>
+    <VisionProSdkDir Condition="'$(VisionProSdkDir)' == '' and Exists('D:\Program Files\Cognex\VisionPro\ReferencedAssemblies\Cognex.VisionPro.dll')">D:\Program Files\Cognex\VisionPro\ReferencedAssemblies</VisionProSdkDir>
+    <VisionProSdkDir Condition="'$(VisionProSdkDir)' == '' and Exists('C:\Program Files (x86)\Cognex\VisionPro\ReferencedAssemblies\Cognex.VisionPro.dll')">C:\Program Files (x86)\Cognex\VisionPro\ReferencedAssemblies</VisionProSdkDir>
+
+    <!-- VisionMaster 4.4 COM/.NET assembly directory (VM.Core.dll marker). -->
+    <VisionMasterSdkDir Condition="'$(VisionMasterSdkDir)' == '' and Exists('C:\Program Files\VisionMaster4.4.0\Development\V4.x\ComControls\Assembly\VM.Core.dll')">C:\Program Files\VisionMaster4.4.0\Development\V4.x\ComControls\Assembly</VisionMasterSdkDir>
+    <VisionMasterSdkDir Condition="'$(VisionMasterSdkDir)' == '' and Exists('D:\Program Files\VisionMaster4.4.0\Development\V4.x\ComControls\Assembly\VM.Core.dll')">D:\Program Files\VisionMaster4.4.0\Development\V4.x\ComControls\Assembly</VisionMasterSdkDir>
+
+    <!-- Basler pylon 6 managed assemblies (x64). -->
+    <BaslerSdkDir Condition="'$(BaslerSdkDir)' == '' and Exists('C:\Program Files\Basler\pylon 6\Development\Assemblies\Basler.Pylon\x64\Basler.Pylon.dll')">C:\Program Files\Basler\pylon 6\Development\Assemblies\Basler.Pylon\x64</BaslerSdkDir>
+    <BaslerSdkDir Condition="'$(BaslerSdkDir)' == '' and Exists('D:\Program Files\Basler\pylon 6\Development\Assemblies\Basler.Pylon\x64\Basler.Pylon.dll')">D:\Program Files\Basler\pylon 6\Development\Assemblies\Basler.Pylon\x64</BaslerSdkDir>
+
+    <!-- Hikrobot MVS .NET assembly (legacy MvCamCtrl.Net.dll API). -->
+    <HikrobotSdkDir Condition="'$(HikrobotSdkDir)' == '' and Exists('C:\Program Files (x86)\MVS\Development\DotNet\win64\MvCamCtrl.Net.dll')">C:\Program Files (x86)\MVS\Development\DotNet\win64</HikrobotSdkDir>
+    <HikrobotSdkDir Condition="'$(HikrobotSdkDir)' == '' and Exists('C:\Program Files (x86)\MVS\Development\DotNet\win64\net40\MvCamCtrl.Net.dll')">C:\Program Files (x86)\MVS\Development\DotNet\win64\net40</HikrobotSdkDir>
+    <HikrobotSdkDir Condition="'$(HikrobotSdkDir)' == '' and Exists('C:\Program Files\MVS\Development\DotNet\win64\MvCamCtrl.Net.dll')">C:\Program Files\MVS\Development\DotNet\win64</HikrobotSdkDir>
+    <HikrobotSdkDir Condition="'$(HikrobotSdkDir)' == '' and Exists('D:\Program Files\MVS\Development\DotNet\win64\MvCamCtrl.Net.dll')">D:\Program Files\MVS\Development\DotNet\win64</HikrobotSdkDir>
+
+    <!-- Dahua MV Viewer SDK (MVSDK_Net.dll). -->
+    <DahuaSdkDir Condition="'$(DahuaSdkDir)' == '' and Exists('D:\Program Files\MV Viewer\Development\DOTNET DLL\IMV\DOTNET_4.0\x64\MVSDK_Net.dll')">D:\Program Files\MV Viewer\Development\DOTNET DLL\IMV\DOTNET_4.0\x64</DahuaSdkDir>
+    <DahuaSdkDir Condition="'$(DahuaSdkDir)' == '' and Exists('C:\Program Files\MV Viewer\Development\DOTNET DLL\IMV\DOTNET_4.0\x64\MVSDK_Net.dll')">C:\Program Files\MV Viewer\Development\DOTNET DLL\IMV\DOTNET_4.0\x64</DahuaSdkDir>
+    <DahuaSdkDir Condition="'$(DahuaSdkDir)' == '' and Exists('C:\Program Files (x86)\MV Viewer\Development\DOTNET DLL\IMV\DOTNET_4.0\x64\MVSDK_Net.dll')">C:\Program Files (x86)\MV Viewer\Development\DOTNET DLL\IMV\DOTNET_4.0\x64</DahuaSdkDir>
+
+    <!-- Roslyn host assemblies copied next to the application for the C# script engine. -->
+    <RoslynHostDir Condition="'$(RoslynHostDir)' == '' and Exists('$(MSBuildToolsPath)\Roslyn\System.Memory.dll')">$(MSBuildToolsPath)\Roslyn</RoslynHostDir>
+    <RoslynHostDir Condition="'$(RoslynHostDir)' == '' and Exists('$(MSBuildToolsPath)\Roslyn\bincore\System.Memory.dll')">$(MSBuildToolsPath)\Roslyn\bincore</RoslynHostDir>
+  </PropertyGroup>
+</Project>

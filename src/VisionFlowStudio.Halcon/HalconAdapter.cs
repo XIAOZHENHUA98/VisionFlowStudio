@@ -16,9 +16,11 @@ namespace VisionFlowStudio.Halcon
     public sealed class HalconAdapter : IHalconAdapter, IHalconDebugSessionFactory, IHalconProcedureValidator
     {
         public const string ResourceDirectoryInputName = "ResourceDirectory";
-        public const string RootDirectory = @"D:\Program Files\MVTec\HALCON-18.11-Progress";
-        public const string ManagedDirectory = RootDirectory + @"\bin\dotnet35";
-        public const string NativeDirectory = RootDirectory + @"\bin\x64-win64";
+        private const string DefaultRootDirectory = @"D:\Program Files\MVTec\HALCON-18.11-Progress";
+        private static readonly Lazy<string> DetectedRootDirectory = new Lazy<string>(ResolveRootDirectory);
+        public static string RootDirectory { get { return DetectedRootDirectory.Value; } }
+        public static string ManagedDirectory { get { return Path.Combine(RootDirectory, "bin", "dotnet35"); } }
+        public static string NativeDirectory { get { return Path.Combine(RootDirectory, "bin", "x64-win64"); } }
         private readonly object _syncRoot = new object();
         private HDevEngine _engine;
         private string _loadedProcedurePath = string.Empty;
@@ -33,6 +35,45 @@ namespace VisionFlowStudio.Halcon
             Environment.SetEnvironmentVariable("HALCONROOT", RootDirectory);
             Environment.SetEnvironmentVariable("HALCONARCH", "x64-win64");
             _engine = new HDevEngine();
+        }
+
+        private static string ResolveRootDirectory()
+        {
+            var candidates = new List<string>();
+            var environmentRoot = Environment.GetEnvironmentVariable("HALCONROOT");
+            if (!string.IsNullOrWhiteSpace(environmentRoot)) candidates.Add(environmentRoot);
+            candidates.Add(DefaultRootDirectory);
+            candidates.Add(@"C:\Program Files\MVTec\HALCON-18.11-Progress");
+            foreach (var parent in new[] { @"D:\Devtools\MVTec\Program", @"D:\Program Files\MVTec", @"C:\Program Files\MVTec" })
+            {
+                try
+                {
+                    if (Directory.Exists(parent))
+                        candidates.AddRange(Directory.GetDirectories(parent, "HALCON-*").OrderByDescending(x => x, StringComparer.OrdinalIgnoreCase));
+                }
+                catch
+                {
+                }
+            }
+            foreach (var candidate in candidates)
+            {
+                if (IsHalconRoot(candidate)) return candidate;
+            }
+            return DefaultRootDirectory;
+        }
+
+        private static bool IsHalconRoot(string root)
+        {
+            if (string.IsNullOrWhiteSpace(root)) return false;
+            try
+            {
+                return File.Exists(Path.Combine(root, "bin", "dotnet35", "halcondotnet.dll"))
+                    && File.Exists(Path.Combine(root, "bin", "x64-win64", "halcon.dll"));
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public VisionPlatformStatus GetStatus()

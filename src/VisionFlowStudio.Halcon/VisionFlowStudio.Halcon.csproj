@@ -1,8 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup><TargetFramework>net48</TargetFramework><LangVersion>7.3</LangVersion><PlatformTarget>x64</PlatformTarget><Prefer32Bit>false</Prefer32Bit></PropertyGroup>
  <ItemGroup><ProjectReference Include="..\VisionFlowStudio.Core\VisionFlowStudio.Core.csproj"/></ItemGroup>
- <ItemGroup>
-  <Reference Include="halcondotnet"><HintPath>D:\Program Files\MVTec\HALCON-18.11-Progress\bin\dotnet35\halcondotnet.dll</HintPath><Private>true</Private></Reference>
-  <Reference Include="hdevenginedotnet"><HintPath>D:\Program Files\MVTec\HALCON-18.11-Progress\bin\dotnet35\hdevenginedotnet.dll</HintPath><Private>true</Private></Reference>
+ <!-- SDK 路径由仓库根目录 Directory.Build.props 探测，可用 /p:HalconSdkDir=... 覆盖。 -->
+ <ItemGroup Condition="Exists('$(HalconSdkDir)\halcondotnet.dll') and Exists('$(HalconSdkDir)\hdevenginedotnet.dll')">
+  <Reference Include="halcondotnet"><HintPath>$(HalconSdkDir)\halcondotnet.dll</HintPath><Private>true</Private></Reference>
+  <Reference Include="hdevenginedotnet"><HintPath>$(HalconSdkDir)\hdevenginedotnet.dll</HintPath><Private>true</Private></Reference>
  </ItemGroup>
+ <Target Name="ValidateHalconSdk" BeforeTargets="PrepareForBuild"
+         Condition="!Exists('$(HalconSdkDir)\halcondotnet.dll') or !Exists('$(HalconSdkDir)\hdevenginedotnet.dll')">
+  <Error Text="未找到 HALCON SDK（halcondotnet.dll / hdevenginedotnet.dll）。请安装 HALCON，或通过 &quot;/p:HalconSdkDir=&lt;HALCON 根目录&gt;\bin\dotnet35&quot; 指定路径。" />
+ </Target>
 </Project>

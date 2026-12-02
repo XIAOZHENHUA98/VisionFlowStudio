@@ -12,23 +12,34 @@
     <ProjectReference Include="..\VisionFlowStudio.Core\VisionFlowStudio.Core.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
+  <!-- SDK 路径由仓库根目录 Directory.Build.props 探测，可用 /p:VisionMasterSdkDir=... 覆盖。 -->
+  <PropertyGroup Condition="Exists('$(VisionMasterSdkDir)\VM.Core.dll')">
+    <DefineConstants>$(DefineConstants);VISIONMASTER_SDK</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(VisionMasterSdkDir)\VM.Core.dll')">
     <Reference Include="VM.Core">
-      <HintPath>C:\Program Files\VisionMaster4.4.0\Development\V4.x\ComControls\Assembly\VM.Core.dll</HintPath>
+      <HintPath>$(VisionMasterSdkDir)\VM.Core.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="VM.PlatformSDKCS">
-      <HintPath>C:\Program Files\VisionMaster4.4.0\Development\V4.x\ComControls\Assembly\VM.PlatformSDKCS.dll</HintPath>
+      <HintPath>$(VisionMasterSdkDir)\VM.PlatformSDKCS.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="VMControls.RenderInterface">
-      <HintPath>C:\Program Files\VisionMaster4.4.0\Development\V4.x\ComControls\Assembly\VMControls.RenderInterface.dll</HintPath>
+      <HintPath>$(VisionMasterSdkDir)\VMControls.RenderInterface.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="VMControls.WPF.Release">
-      <HintPath>C:\Program Files\VisionMaster4.4.0\Development\V4.x\ComControls\Assembly\VMControls.WPF.Release.dll</HintPath>
+      <HintPath>$(VisionMasterSdkDir)\VMControls.WPF.Release.dll</HintPath>
       <Private>false</Private>
     </Reference>
+  </ItemGroup>
+  <!-- 未安装 VisionMaster 时排除厂家适配器源码，改用 SdkFallback 中的不可用实现。 -->
+  <ItemGroup Condition="!Exists('$(VisionMasterSdkDir)\VM.Core.dll')">
+    <Compile Remove="VisionMasterAdapter.cs;VisionMasterDebugWindow.cs;VisionMasterRuntime.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Reference Include="System.Drawing" />
   </ItemGroup>
 </Project>

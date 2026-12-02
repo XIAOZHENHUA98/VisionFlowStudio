@@ -39,21 +39,22 @@
     <Content Include="Help\VisionFlowStudio.chm" Condition="Exists('Help\VisionFlowStudio.chm')"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Help\manual.html"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Help\style.css"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
-    <Content Include="C:\Program Files\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\Roslyn\System.Runtime.CompilerServices.Unsafe.dll" Link="System.Runtime.CompilerServices.Unsafe.dll"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
-    <Content Include="C:\Program Files\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\Roslyn\System.Memory.dll" Link="System.Memory.dll"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
-    <Content Include="C:\Program Files\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\Roslyn\System.Buffers.dll" Link="System.Buffers.dll"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
-    <Content Include="C:\Program Files\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\Roslyn\System.Numerics.Vectors.dll" Link="System.Numerics.Vectors.dll"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
-    <Content Include="C:\Program Files\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\Roslyn\System.Text.Encoding.CodePages.dll" Link="System.Text.Encoding.CodePages.dll"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
-    <Content Include="..\..\lib\ControllerSdk.4.0.0.1\x64\ControllerDllCSharp.dll" Link="ControllerDllCSharp.dll">
+    <!-- Roslyn 宿主程序集：由 Directory.Build.props 的 RoslynHostDir 探测，未找到时跳过（NuGet 已提供基础依赖）。 -->
+    <Content Include="$(RoslynHostDir)\System.Runtime.CompilerServices.Unsafe.dll" Link="System.Runtime.CompilerServices.Unsafe.dll" Condition="'$(RoslynHostDir)' != ''"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="$(RoslynHostDir)\System.Memory.dll" Link="System.Memory.dll" Condition="'$(RoslynHostDir)' != ''"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="$(RoslynHostDir)\System.Buffers.dll" Link="System.Buffers.dll" Condition="'$(RoslynHostDir)' != ''"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="$(RoslynHostDir)\System.Numerics.Vectors.dll" Link="System.Numerics.Vectors.dll" Condition="'$(RoslynHostDir)' != ''"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="$(RoslynHostDir)\System.Text.Encoding.CodePages.dll" Link="System.Text.Encoding.CodePages.dll" Condition="'$(RoslynHostDir)' != ''"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="$(ControllerSdkDir)\ControllerDllCSharp.dll" Link="ControllerDllCSharp.dll" Condition="Exists('$(ControllerSdkDir)\ControllerDllCSharp.dll')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="..\..\lib\ControllerSdk.4.0.0.1\x64\CommonToolDll.dll" Link="CommonToolDll.dll">
+    <Content Include="$(ControllerSdkDir)\CommonToolDll.dll" Link="CommonToolDll.dll" Condition="Exists('$(ControllerSdkDir)\CommonToolDll.dll')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="..\..\lib\ControllerSdk.4.0.0.1\x64\ControllerDll.dll" Link="ControllerDll.dll">
+    <Content Include="$(ControllerSdkDir)\ControllerDll.dll" Link="ControllerDll.dll" Condition="Exists('$(ControllerSdkDir)\ControllerDll.dll')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="..\..\lib\ControllerSdk.4.0.0.1\x64\sControllerDll.dll" Link="sControllerDll.dll">
+    <Content Include="$(ControllerSdkDir)\sControllerDll.dll" Link="sControllerDll.dll" Condition="Exists('$(ControllerSdkDir)\sControllerDll.dll')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

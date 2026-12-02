@@ -5,7 +5,9 @@ using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
+#if LIGHTING_SDK
 using ControllerDllCSharp;
+#endif
 using VisionFlowStudio.Core;
 
 namespace VisionFlowStudio.Lighting
@@ -314,6 +316,7 @@ namespace VisionFlowStudio.Lighting
         }
     }
 
+#if LIGHTING_SDK
     internal sealed class VendorLightControllerSdk : ILightControllerSdk
     {
         public LightControllerConnection Connect(LightControllerDefinition definition)
@@ -382,4 +385,34 @@ namespace VisionFlowStudio.Lighting
                 string.IsNullOrWhiteSpace(detail) ? string.Empty : "：" + detail));
         }
     }
+#else
+    // 未部署厂家光源 SDK 时的降级实现：保持工程可构建，运行到光源节点时给出明确提示。
+    internal sealed class VendorLightControllerSdk : ILightControllerSdk
+    {
+        private const string MissingSdkMessage =
+            "未部署光源控制器 SDK：缺少 lib\\ControllerSdk.4.0.0.1\\x64\\ControllerDllCSharp.dll，请补齐厂家 DLL 后重新构建。";
+
+        public LightControllerConnection Connect(LightControllerDefinition definition)
+        {
+            throw new InvalidOperationException(MissingSdkMessage);
+        }
+
+        public void Disconnect(LightControllerConnection connection) { }
+
+        public int GetChannelCount(LightControllerConnection connection)
+        {
+            throw new InvalidOperationException(MissingSdkMessage);
+        }
+
+        public void SetBrightness(LightControllerConnection connection, IReadOnlyList<LightChannelSetting> channels)
+        {
+            throw new InvalidOperationException(MissingSdkMessage);
+        }
+
+        public void SetPower(LightControllerConnection connection, IReadOnlyList<int> channels, bool on)
+        {
+            throw new InvalidOperationException(MissingSdkMessage);
+        }
+    }
+#endif
 }

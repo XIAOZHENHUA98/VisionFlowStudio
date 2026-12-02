@@ -7,14 +7,21 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\VisionFlowStudio.Core\VisionFlowStudio.Core.csproj" />
+  </ItemGroup>
+
+  <!-- 光源 SDK 由仓库根目录 Directory.Build.props 的 ControllerSdkDir 指定；缺失时降级为不可用光源控制器。 -->
+  <PropertyGroup Condition="Exists('$(ControllerSdkDir)\ControllerDllCSharp.dll')">
+    <DefineConstants>$(DefineConstants);LIGHTING_SDK</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(ControllerSdkDir)\ControllerDllCSharp.dll')">
     <Reference Include="ControllerDllCSharp">
-      <HintPath>..\..\lib\ControllerSdk.4.0.0.1\x64\ControllerDllCSharp.dll</HintPath>
+      <HintPath>$(ControllerSdkDir)\ControllerDllCSharp.dll</HintPath>
       <Private>true</Private>
     </Reference>
   </ItemGroup>
   <ItemGroup>
-    <Content Include="..\..\lib\ControllerSdk.4.0.0.1\x64\CommonToolDll.dll" Link="CommonToolDll.dll"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
-    <Content Include="..\..\lib\ControllerSdk.4.0.0.1\x64\ControllerDll.dll" Link="ControllerDll.dll"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
-    <Content Include="..\..\lib\ControllerSdk.4.0.0.1\x64\sControllerDll.dll" Link="sControllerDll.dll"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="$(ControllerSdkDir)\CommonToolDll.dll" Link="CommonToolDll.dll" Condition="Exists('$(ControllerSdkDir)\CommonToolDll.dll')"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="$(ControllerSdkDir)\ControllerDll.dll" Link="ControllerDll.dll" Condition="Exists('$(ControllerSdkDir)\ControllerDll.dll')"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="$(ControllerSdkDir)\sControllerDll.dll" Link="sControllerDll.dll" Condition="Exists('$(ControllerSdkDir)\sControllerDll.dll')"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
   </ItemGroup>
 </Project>

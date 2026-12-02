@@ -20,25 +20,26 @@
     <ProjectReference Include="..\..\src\VisionFlowStudio.App\VisionFlowStudio.App.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Reference Include="halcondotnet">
-      <HintPath>D:\Program Files\MVTec\HALCON-18.11-Progress\bin\dotnet35\halcondotnet.dll</HintPath>
+    <Reference Include="halcondotnet" Condition="Exists('$(HalconSdkDir)\halcondotnet.dll')">
+      <HintPath>$(HalconSdkDir)\halcondotnet.dll</HintPath>
       <Private>true</Private>
     </Reference>
     <None Include="App.config" />
-    <Content Include="C:\Program Files\VisionMaster4.4.0\Development\V4.x\ComControls\Assembly\myLibs\Apps.BaseLog.config"
-             Link="myLibs\Apps.BaseLog.config">
+    <Content Include="$(VisionMasterSdkDir)\myLibs\Apps.BaseLog.config"
+             Link="myLibs\Apps.BaseLog.config"
+             Condition="Exists('$(VisionMasterSdkDir)\myLibs\Apps.BaseLog.config')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="..\..\lib\ControllerSdk.4.0.0.1\x64\ControllerDllCSharp.dll" Link="ControllerDllCSharp.dll">
+    <Content Include="$(ControllerSdkDir)\ControllerDllCSharp.dll" Link="ControllerDllCSharp.dll" Condition="Exists('$(ControllerSdkDir)\ControllerDllCSharp.dll')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="..\..\lib\ControllerSdk.4.0.0.1\x64\CommonToolDll.dll" Link="CommonToolDll.dll">
+    <Content Include="$(ControllerSdkDir)\CommonToolDll.dll" Link="CommonToolDll.dll" Condition="Exists('$(ControllerSdkDir)\CommonToolDll.dll')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="..\..\lib\ControllerSdk.4.0.0.1\x64\ControllerDll.dll" Link="ControllerDll.dll">
+    <Content Include="$(ControllerSdkDir)\ControllerDll.dll" Link="ControllerDll.dll" Condition="Exists('$(ControllerSdkDir)\ControllerDll.dll')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="..\..\lib\ControllerSdk.4.0.0.1\x64\sControllerDll.dll" Link="sControllerDll.dll">
+    <Content Include="$(ControllerSdkDir)\sControllerDll.dll" Link="sControllerDll.dll" Condition="Exists('$(ControllerSdkDir)\sControllerDll.dll')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

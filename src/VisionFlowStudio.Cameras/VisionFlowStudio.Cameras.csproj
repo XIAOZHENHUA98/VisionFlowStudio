@@ -1,10 +1,39 @@
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup><TargetFramework>net48</TargetFramework><LangVersion>7.3</LangVersion><PlatformTarget>x64</PlatformTarget><Prefer32Bit>false</Prefer32Bit></PropertyGroup>
  <ItemGroup><ProjectReference Include="..\VisionFlowStudio.Core\VisionFlowStudio.Core.csproj"/></ItemGroup>
+
+ <!-- SDK 路径由仓库根目录 Directory.Build.props 探测；对应 SDK 缺失时改用 SdkFallback 中的降级实现。 -->
+ <PropertyGroup Condition="Exists('$(BaslerSdkDir)\Basler.Pylon.dll')">
+  <DefineConstants>$(DefineConstants);BASLER_SDK</DefineConstants>
+ </PropertyGroup>
+ <PropertyGroup Condition="Exists('$(HikrobotSdkDir)\MvCamCtrl.Net.dll')">
+  <DefineConstants>$(DefineConstants);HIKROBOT_SDK</DefineConstants>
+ </PropertyGroup>
+ <PropertyGroup Condition="Exists('$(DahuaSdkDir)\MVSDK_Net.dll')">
+  <DefineConstants>$(DefineConstants);DAHUA_SDK</DefineConstants>
+ </PropertyGroup>
+
+ <ItemGroup Condition="Exists('$(BaslerSdkDir)\Basler.Pylon.dll')">
+  <Reference Include="Basler.Pylon"><HintPath>$(BaslerSdkDir)\Basler.Pylon.dll</HintPath><Private>true</Private></Reference>
+ </ItemGroup>
+ <ItemGroup Condition="Exists('$(HikrobotSdkDir)\MvCamCtrl.Net.dll')">
+  <Reference Include="MvCamCtrl.Net"><HintPath>$(HikrobotSdkDir)\MvCamCtrl.Net.dll</HintPath><Private>true</Private></Reference>
+ </ItemGroup>
+ <ItemGroup Condition="Exists('$(DahuaSdkDir)\MVSDK_Net.dll')">
+  <Reference Include="MVSDK_Net"><HintPath>$(DahuaSdkDir)\MVSDK_Net.dll</HintPath><Private>true</Private></Reference>
+ </ItemGroup>
+
+ <ItemGroup Condition="!Exists('$(BaslerSdkDir)\Basler.Pylon.dll')">
+  <Compile Remove="BaslerCameraProvider.cs" />
+ </ItemGroup>
+ <ItemGroup Condition="!Exists('$(HikrobotSdkDir)\MvCamCtrl.Net.dll')">
+  <Compile Remove="HikrobotCameraProvider.cs" />
+ </ItemGroup>
+ <ItemGroup Condition="!Exists('$(DahuaSdkDir)\MVSDK_Net.dll')">
+  <Compile Remove="DahuaCameraProvider.cs" />
+ </ItemGroup>
+
  <ItemGroup>
-  <Reference Include="Basler.Pylon"><HintPath>C:\Program Files\Basler\pylon 6\Development\Assemblies\Basler.Pylon\x64\Basler.Pylon.dll</HintPath><Private>true</Private></Reference>
-  <Reference Include="MvCamCtrl.Net"><HintPath>C:\Program Files (x86)\MVS\Development\DotNet\win64\MvCamCtrl.Net.dll</HintPath><Private>true</Private></Reference>
-  <Reference Include="MVSDK_Net"><HintPath>D:\Program Files\MV Viewer\Development\DOTNET DLL\IMV\DOTNET_4.0\x64\MVSDK_Net.dll</HintPath><Private>true</Private></Reference>
   <Reference Include="System.Drawing"/>
  </ItemGroup>
 </Project>
